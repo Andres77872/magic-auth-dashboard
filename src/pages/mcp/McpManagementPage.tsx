@@ -156,8 +156,8 @@ export function McpManagementPage(): React.JSX.Element {
       )}
       {data && !data.configured && (
         <Panel title="Issuer configuration required">
-          Set MCP_OAUTH_ISSUER to the public HTTPS origin of api.auth and
-          restart the API.
+          Set PUBLIC_API_BASE_URL to the public HTTPS origin of api.auth and
+          restart the API. Then register applications under OAuth clients.
         </Panel>
       )}
       {data?.configured && (
@@ -218,7 +218,10 @@ export function McpManagementPage(): React.JSX.Element {
           {tab === 'clients' && (
             <Panel title="Registered OAuth clients" padding="none">
               {data.clients.length === 0 && (
-                <p className="p-4">No clients registered.</p>
+                <p className="p-4">
+                  No clients registered. Use Register client to add an
+                  application and its redirect URIs.
+                </p>
               )}
               {data.clients.map((item) => (
                 <Row

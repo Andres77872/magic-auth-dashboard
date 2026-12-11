@@ -254,6 +254,21 @@ describe('MCP management', () => {
     );
   });
 
+  it('offers manual registration when the issuer has no OAuth clients', async () => {
+    vi.mocked(mcpService.overview).mockResolvedValue({
+      ...snapshot,
+      clients: [],
+    });
+    mount('/mcp?tab=clients');
+    expect(
+      await screen.findByText(/No clients registered/)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register client' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Register OAuth client' })
+    ).toBeInTheDocument();
+  });
+
   it('shows deployment state without offering inactive controls', async () => {
     vi.mocked(mcpService.overview).mockResolvedValue({
       ...snapshot,
@@ -264,6 +279,7 @@ describe('MCP management', () => {
     expect(
       await screen.findByText('Issuer configuration required')
     ).toBeInTheDocument();
+    expect(screen.getByText(/PUBLIC_API_BASE_URL/)).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Manage access' })
     ).not.toBeInTheDocument();
