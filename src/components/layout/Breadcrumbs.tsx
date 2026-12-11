@@ -32,6 +32,7 @@ const SECTION_LABELS: Record<string, string> = {
   audit: 'Audit log',
   billing: 'Billing',
   oauth: 'OAuth',
+  mcp: 'MCP management',
   system: 'System',
   'email-templates': 'Email templates',
   profile: 'Your profile',

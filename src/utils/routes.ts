@@ -19,6 +19,7 @@ export const ROUTES = {
 
   // OAuth (connections, per-project bindings, write-only provider credentials)
   OAUTH: '/oauth',
+  MCP: '/mcp',
 
   // Group Management
   GROUPS: '/groups',
@@ -201,6 +202,15 @@ export const NAVIGATION_SECTIONS: NavSection[] = [
     label: 'System',
     allowedUserTypes: ['root'],
     items: [
+      {
+        id: 'mcp',
+        label: 'MCP management',
+        path: ROUTES.MCP,
+        icon: 'key-round',
+        description:
+          'OAuth clients, MCP services, connections and api.auth tools',
+        allowedUserTypes: ['root'],
+      },
       {
         id: 'system',
         label: 'System',

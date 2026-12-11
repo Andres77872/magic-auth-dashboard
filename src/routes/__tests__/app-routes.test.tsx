@@ -13,6 +13,7 @@ vi.mock('@/pages/auth', () => ({
   UnauthorizedPage: stub('unauthorized'),
 }));
 vi.mock('@/pages/landing', () => ({ LandingPage: stub('landing') }));
+vi.mock('@/pages/mcp', () => ({ McpManagementPage: stub('mcp') }));
 vi.mock('@/pages/dashboard', () => ({
   DashboardOverview: stub('overview'),
   ProfilePage: stub('profile'),
@@ -212,6 +213,16 @@ describe('AppRoutes', () => {
   });
 
   describe('guards', () => {
+    it('restricts the MCP management page to root', () => {
+      renderAt('/mcp');
+      expect(location()).toBe('/unauthorized');
+    });
+
+    it('opens MCP management for root', async () => {
+      authState.userType = UserType.ROOT;
+      renderAt('/mcp');
+      expect(await page()).toBe('mcp');
+    });
     it('sends signed-out visitors on console URLs to sign in', () => {
       authState.isAuthenticated = false;
       authState.userType = null;

@@ -87,6 +87,10 @@ const OAuthConnectionDetailsPage = lazyPage(
   'OAuthConnectionDetailsPage'
 );
 const SystemPage = lazyPage(() => import('@/pages/system'), 'SystemPage');
+const McpManagementPage = lazyPage(
+  () => import('@/pages/mcp'),
+  'McpManagementPage'
+);
 const PatreonPage = lazyPage(() => import('@/pages/system'), 'PatreonPage');
 const EmailTemplatesPage = lazyPage(
   () => import('@/pages/system'),
@@ -182,6 +186,14 @@ export function AppRoutes(): React.JSX.Element {
         />
 
         {/* Root only (the API enforces this too) */}
+        <Route
+          path="mcp"
+          element={
+            <RootOnlyRoute>
+              <McpManagementPage />
+            </RootOnlyRoute>
+          }
+        />
         <Route
           path="system"
           element={

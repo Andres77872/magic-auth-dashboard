@@ -44,6 +44,8 @@ The console keeps these concepts separate: user groups, project groups, roles, a
 
 ## Console areas
 
+- MCP management (`/mcp`). Root operators register OAuth clients and protected services, revoke connections, and manage access to tools on the api.auth MCP. Each external service enforces its own tool permissions.
+
 - **Overview** (`/`): headline counts (users, active sessions, projects, user groups), users by type with 30-day new and active counts, service health for the database, Redis, email pipeline, billing, and Patreon with items that need attention, recent activity, and a diagram of how access works.
 - **Users** (`/users`, `/users/:userHash`): search, filter by user type, include deactivated accounts, sort, and page through accounts. Bulk deactivate or delete (up to 50 users, confirmed by typing a phrase). Per user: edit details, change type, send a password reset, deactivate, delete, or delete permanently. The profile has Overview, Groups & projects, Roles & permissions (global role, direct permission groups, and effective permissions per project), and Activity tabs. Only root can change user types, delete permanently, or act on root accounts, and nobody can act on their own account.
 - **User groups** (`/groups`, `/groups/:groupHash`): create, edit, and delete groups. Manage members (one or many at a time), grant or revoke project groups, assign or remove permission groups, and see the projects the group reaches. Groups named `admin_...` are managed by root only.
