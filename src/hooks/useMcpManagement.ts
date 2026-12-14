@@ -33,7 +33,10 @@ export function useMcpManagement(tab: string): McpManagementState {
   const sessions = tab === 'sessions';
   const catalog = useAsyncData(mcpService.overview);
   const approvals = useAsyncData(mcpService.approvals, {
-    enabled: tab === 'approvals' && catalog.data?.configured === true,
+    enabled:
+      tab === 'approvals' &&
+      catalog.data?.configured === true &&
+      catalog.data.internal_mounted,
     pollIntervalMs: 15000,
   });
   const [offset, setOffset] = useState(0);

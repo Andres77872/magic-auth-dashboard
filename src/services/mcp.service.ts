@@ -7,6 +7,7 @@ import type {
   McpOverview,
   McpResourceFields,
   OAuthApplicationFields,
+  PublishedClientFields,
   RegistrationResult,
 } from '@/types/mcp.types';
 
@@ -28,11 +29,15 @@ export const mcpService = {
   ): Promise<RegistrationResult> =>
     putJson(root + '/resources/' + seg(id), data),
   createClient: (
-    data: OAuthApplicationFields & { confidential: boolean }
+    data:
+      | (OAuthApplicationFields & { confidential: boolean })
+      | PublishedClientFields
   ): Promise<RegistrationResult> => postJson(root + '/clients', data),
   updateClient: (
     id: string,
-    data: OAuthApplicationFields & { revision: number }
+    data: (OAuthApplicationFields | PublishedClientFields) & {
+      revision: number;
+    }
   ): Promise<RegistrationResult> => putJson(root + '/clients/' + seg(id), data),
   rotate: (
     kind: 'resources' | 'clients',

@@ -168,7 +168,15 @@ export function McpManagementPage(): React.JSX.Element {
           onChange={setTab}
           ariaLabel="MCP management"
         >
-          {tab === 'internal' && (
+          {!data.internal_mounted &&
+            (tab === 'internal' || tab === 'approvals') && (
+              <Panel title="Local MCP endpoint disabled">
+                OAuth is active for external services. The local tool server is
+                turned off by MCP_INTERNAL_ENABLED. Its saved permissions are
+                unchanged.
+              </Panel>
+            )}
+          {tab === 'internal' && data.internal_mounted && (
             <div className="space-y-4">
               {own && (
                 <Panel title="Service access" padding="none">
@@ -207,7 +215,7 @@ export function McpManagementPage(): React.JSX.Element {
               )}
             </div>
           )}
-          {tab === 'approvals' && (
+          {tab === 'approvals' && data.internal_mounted && (
             <McpApprovals
               data={data}
               approvals={approvals}
@@ -231,9 +239,24 @@ export function McpManagementPage(): React.JSX.Element {
                   detail={
                     <>
                       {item.client_id} ·{' '}
-                      {item.has_secret ? 'Confidential' : 'Public'}
+                      {item.client_id.startsWith('https://')
+                        ? 'Published public client'
+                        : item.has_secret
+                          ? 'Confidential'
+                          : 'Public'}
                       <br />
                       {item.redirect_uris.join(' · ')}
+                      {item.bindings.map((binding) => (
+                        <div key={binding.id}>
+                          {data.resources.find(
+                            (resource) =>
+                              resource.resource_id === binding.resource_id
+                          )?.display_name ?? binding.resource_id}
+                          {' · '}
+                          {binding.profile ?? 'Service policy'} · Revision{' '}
+                          {binding.revision}
+                        </div>
+                      ))}
                     </>
                   }
                 >
@@ -267,6 +290,18 @@ export function McpManagementPage(): React.JSX.Element {
                       {item.audience}
                       <br />
                       {item.resource_id}
+                      {item.resource_id === 'api-auth-mcp' &&
+                        !data.internal_mounted && (
+                          <div>
+                            Local endpoint disabled by server configuration
+                          </div>
+                        )}
+                      {item.admin_only && (
+                        <div>Root or admin in one project</div>
+                      )}
+                      {item.profiles.length > 0 && (
+                        <div>{item.profiles.join(' · ')}</div>
+                      )}
                     </>
                   }
                 >

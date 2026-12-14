@@ -38,6 +38,27 @@ describe('MCP management transport', () => {
       { approve: false }
     );
   });
+  it('encodes the complete client URL and carries the optimistic revision through a reimport', async () => {
+    const id = 'https://host.example/auth/client.json';
+    const payload = {
+      client_metadata_url: id,
+      enabled: true,
+      revision: 3,
+      resource_ids: ['r'],
+      bindings: [{ resource_id: 'r', profile: 'reader.v1' }],
+      document: {
+        client_id: id,
+        client_name: 'Reader',
+        redirect_uris: ['https://host.example/return'],
+        token_endpoint_auth_method: 'none',
+      },
+    };
+    await mcpService.updateClient(id, payload);
+    expect(put).toHaveBeenCalledWith(
+      '/admin/mcp/clients/https%3A%2F%2Fhost.example%2Fauth%2Fclient.json',
+      payload
+    );
+  });
   it('keeps service credentials distinct from OAuth client credentials', async () => {
     await mcpService.rotate('resources', 'rs_42', 1);
     expect(post).toHaveBeenCalledWith(
