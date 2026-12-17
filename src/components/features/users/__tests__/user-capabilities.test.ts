@@ -50,12 +50,35 @@ describe('getUserCapabilities', () => {
   it('lets admins manage consumers but not hard-delete or retype them', () => {
     expect(getUserCapabilities(admin, consumerTarget)).toMatchObject({
       canEdit: true,
-      canResetPassword: true,
+      canResetPassword: false,
       canDeactivate: true,
       canDelete: true,
       canHardDelete: false,
       canChangeType: false,
     });
+  });
+
+  it('requires an identified operator and positive evidence about the target', () => {
+    expect(
+      getUserCapabilities(root, { ...consumerTarget, is_active: undefined })
+        .canResetPassword
+    ).toBe(false);
+    expect(
+      getUserCapabilities(root, { ...consumerTarget, is_active: false })
+        .canResetPassword
+    ).toBe(false);
+    expect(
+      getUserCapabilities(root, { ...consumerTarget, user_type: '' })
+        .canResetPassword
+    ).toBe(false);
+    expect(
+      getUserCapabilities({ ...root, userHash: undefined }, consumerTarget)
+        .canResetPassword
+    ).toBe(false);
+    expect(
+      getUserCapabilities(root, { ...consumerTarget, user_type: 'admin' })
+        .canResetPassword
+    ).toBe(true);
   });
 
   it('offers no password reset for root targets, even to root', () => {

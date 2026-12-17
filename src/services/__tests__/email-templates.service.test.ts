@@ -13,6 +13,7 @@ vi.mock('../api.client', () => ({
     get: vi.fn(),
     put: vi.fn(),
     post: vi.fn(),
+    postOnce: vi.fn(),
     delete: vi.fn(),
   },
 }));
@@ -21,7 +22,7 @@ const mockApi = vi.mocked(apiClient);
 
 /** Mock each endpoint with its actual JSON response body. */
 function resolveWith(
-  method: 'get' | 'put' | 'post' | 'delete',
+  method: 'get' | 'put' | 'post' | 'postOnce' | 'delete',
   payload: object
 ): void {
   mockApi[method].mockResolvedValue(payload);
@@ -45,6 +46,14 @@ const RAW_SUMMARY: RawEmailTemplateSummary = {
 
 const RAW_DETAIL: RawEmailTemplateDetail = {
   ...RAW_SUMMARY,
+  test_delivery: 'available',
+  field_rules: {
+    subject_variables: ['app_name'],
+    direct_link: 'reset_link',
+    both_bodies: [],
+    standalone_text: ['reset_link'],
+    forbidden_body_variables: [],
+  },
   template_code: 'password_reset',
   purpose: 'password_reset',
   source: 'code',
@@ -130,6 +139,8 @@ describe('emailTemplatesService', () => {
     );
     expect(detail.htmlTemplate).toBe('<p>$reset_link</p>');
     expect(detail.textTemplate).toBe('$reset_link');
+    expect(detail.fieldRules?.directLink).toBe('reset_link');
+    expect(detail.testDelivery).toBe('available');
     expect(detail.builtInDefault).toEqual({
       subjectTemplate: 'd-sub',
       htmlTemplate: 'd-html',
@@ -159,7 +170,9 @@ describe('emailTemplatesService', () => {
 
   it('encodes the template code as a single path segment', async () => {
     resolveWith('get', RAW_DETAIL);
-    await emailTemplatesService.get('a b/c');
+    await expect(emailTemplatesService.get('a b/c')).rejects.toThrow(
+      /expected format/
+    );
     expect(mockApi.get).toHaveBeenCalledWith(
       '/admin/email-templates/a%20b%2Fc',
       undefined
@@ -209,11 +222,11 @@ describe('emailTemplatesService', () => {
     });
 
     await expect(
-      emailTemplatesService.update('email_activation', DRAFT)
+      emailTemplatesService.update('email_activation', DRAFT, 8)
     ).resolves.toBe(7);
     expect(mockApi.put).toHaveBeenCalledWith(
       '/admin/email-templates/email_activation',
-      DRAFT_BODY
+      { ...DRAFT_BODY, expected_revision: 8 }
     );
   });
 
@@ -260,45 +273,117 @@ describe('emailTemplatesService', () => {
 
   it('preview() and sendTest() send an empty body to use the active version', async () => {
     resolveWith('post', {
-      subject: '',
-      html: '',
-      text: '',
+      template_code: 'email_activation',
+      revision: 1,
+      subject: 'Sample',
+      html: '<p>s</p>',
+      text: 's',
       sample_variables: {},
+    });
+    resolveWith('postOnce', {
+      template_code: 'email_activation',
+      success: true,
       recipient_masked: 'j***@x.com',
       provider: 'fake',
     });
     await emailTemplatesService.preview('email_activation');
     await emailTemplatesService.sendTest('email_activation');
-    expect(mockApi.post).toHaveBeenNthCalledWith(
-      1,
+    expect(mockApi.post).toHaveBeenCalledWith(
       '/admin/email-templates/email_activation/preview',
       {}
     );
-    expect(mockApi.post).toHaveBeenNthCalledWith(
-      2,
+    expect(mockApi.postOnce).toHaveBeenCalledWith(
       '/admin/email-templates/email_activation/send-test',
       {}
     );
   });
 
-  it('sendTest() posts the draft and maps the masked recipient', async () => {
-    resolveWith('post', {
+  it('sendTest() posts the complete draft once with its revision', async () => {
+    resolveWith('postOnce', {
       success: true,
+      template_code: 'email_activation',
       recipient_masked: 'j***@x.com',
       provider: 'mailpit',
     });
     const result = await emailTemplatesService.sendTest(
       'email_activation',
-      DRAFT
+      DRAFT,
+      5
     );
-    expect(mockApi.post).toHaveBeenCalledWith(
+    expect(mockApi.postOnce).toHaveBeenCalledWith(
       '/admin/email-templates/email_activation/send-test',
-      DRAFT_BODY
+      { ...DRAFT_BODY, expected_revision: 5 }
     );
     expect(result).toEqual({
       recipientMasked: 'j***@x.com',
       provider: 'mailpit',
     });
+  });
+
+  it.each([
+    { success: false },
+    { provider: 'resend' },
+    { template_code: 'other' },
+    { recipient_masked: null },
+  ])('rejects unconfirmed or external test receipts', async (change) => {
+    resolveWith('postOnce', {
+      success: true,
+      template_code: 'email_activation',
+      recipient_masked: 'j***@x.com',
+      provider: 'fake',
+      ...change,
+    });
+    await expect(
+      emailTemplatesService.sendTest('email_activation', DRAFT, 1)
+    ).rejects.toThrow(/capture/);
+  });
+
+  it.each([
+    { template_code: 'different' },
+    { revision: 2 },
+    { text: null },
+    { subject: '' },
+    { sample_variables: [] },
+  ])('rejects stale or malformed previews', async (change) => {
+    resolveWith('post', {
+      template_code: 'email_activation',
+      revision: 1,
+      subject: 'Sample',
+      html: '<p>s</p>',
+      text: 's',
+      sample_variables: {},
+      ...change,
+    });
+    await expect(
+      emailTemplatesService.preview('email_activation', DRAFT, 1)
+    ).rejects.toThrow(/preview/);
+    expect(mockApi.post).toHaveBeenCalledWith(
+      '/admin/email-templates/email_activation/preview',
+      { ...DRAFT_BODY, expected_revision: 1 }
+    );
+  });
+
+  it('previews a new template without a creation request', async () => {
+    resolveWith('post', {
+      template_code: 'notice',
+      revision: null,
+      subject: 'Sample',
+      html: '<p>s</p>',
+      text: 's',
+      sample_variables: {},
+    });
+    await emailTemplatesService.previewNew({
+      ...DRAFT,
+      templateCode: 'notice',
+      purpose: 'delivery_operation',
+      allowedVariables: [],
+      requiredVariables: [],
+    });
+    expect(mockApi.post).toHaveBeenCalledWith(
+      '/admin/email-templates/preview-new',
+      expect.objectContaining(DRAFT_BODY)
+    );
+    expect(mockApi.post).toHaveBeenCalledTimes(1);
   });
 
   it('rollback() posts the target version as JSON', async () => {

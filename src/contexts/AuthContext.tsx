@@ -125,6 +125,7 @@ interface AuthContextType {
     password: string,
     rememberMe?: boolean
   ) => Promise<boolean>;
+  reauthenticate: (password: string) => Promise<boolean>;
   logout: () => Promise<void>;
   validateSession: () => Promise<void>;
   clearError: () => void;
@@ -406,6 +407,32 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
     }
   }, [clearClientAuthState]);
 
+  // Keep the confirmation mounted. The account identifier is taken from the
+  // current session and never accepted from the pending action.
+  const reauthenticate = async (password: string): Promise<boolean> => {
+    const operator = state.user;
+    if (!operator || !password || !state.isAuthenticated) return false;
+    try {
+      const result = await authService.platformLogin({
+        username: operator.username,
+        password,
+        remember_me: state.rememberMe,
+      });
+      if (
+        result.success !== true ||
+        result.user?.user_hash !== operator.user_hash ||
+        result.user.user_type !== operator.user_type
+      ) {
+        await validateSession();
+        return false;
+      }
+      dispatch({ type: AuthActionType.LOGIN_SUCCESS, payload: result });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const clearError = (): void => {
     dispatch({ type: AuthActionType.CLEAR_ERROR });
   };
@@ -445,6 +472,7 @@ export function AuthProvider({ children }: AuthProviderProps): JSX.Element {
   const contextValue: AuthContextType = {
     state,
     platformLogin,
+    reauthenticate,
     logout,
     validateSession,
     clearError,

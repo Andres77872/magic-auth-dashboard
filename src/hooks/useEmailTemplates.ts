@@ -4,11 +4,11 @@
  * - `useEmailTemplates` loads the catalogue and creates dynamic templates.
  * - `useEmailTemplate` loads one template and exposes its mutations; each one
  *   awaits the API and then refreshes the template (callers toast).
- * - `useEmailTemplatePreview` renders a draft on the server, debounced, keeping
- *   the last good render on screen while a newer one is in flight.
+ * - `useEmailTemplatePreview` exposes only the exact draft confirmed by the server.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '@/utils/error-handler';
 import { useAsyncData } from './useAsyncData';
 import { emailTemplatesService } from '@/services/email-templates.service';
 import type {
@@ -93,13 +93,16 @@ export function useEmailTemplate(
   const template =
     data && data.templateCode === code.trim().toLowerCase() ? data : null;
 
+  const revision = template?.revision;
   const save = useCallback(
     async (draft: EmailTemplateDraft): Promise<number | null> => {
-      const version = await emailTemplatesService.update(code, draft);
+      if (!revision)
+        throw new Error('Reload the template to confirm its revision.');
+      const version = await emailTemplatesService.update(code, draft, revision);
       await refetch();
       return version;
     },
-    [code, refetch]
+    [code, refetch, revision]
   );
 
   const rollback = useCallback(
@@ -116,9 +119,12 @@ export function useEmailTemplate(
   }, [code, refetch]);
 
   const sendTest = useCallback(
-    (draft?: EmailTemplateDraft): Promise<SendTestResult> =>
-      emailTemplatesService.sendTest(code, draft),
-    [code]
+    async (draft?: EmailTemplateDraft): Promise<SendTestResult> => {
+      if (!revision)
+        throw new Error('Reload the template to confirm its revision.');
+      return emailTemplatesService.sendTest(code, draft, revision);
+    },
+    [code, revision]
   );
 
   return {
@@ -135,69 +141,97 @@ export function useEmailTemplate(
 }
 
 export interface UseEmailTemplatePreviewReturn {
-  /** Last successful render (kept while a newer draft renders or fails). */
   preview: EmailTemplatePreview | null;
   isLoading: boolean;
-  /** Backend message for the latest failed render; cleared by the next success. */
   error: string | null;
+  retry: () => void;
 }
 
-/**
- * Debounced server render of `draft`. Pass a stable `draft` object (component
- * state) so the render only re-runs on edits; `enabled: false` pauses it (e.g.
- * while the draft fails client-side validation).
- */
+export const REVISION_ERROR =
+  'A newer revision is available. Your draft is still here. Open the template in a new tab to compare before reloading.';
+
+function previewFailure(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) return REVISION_ERROR;
+    if (error.status === 403)
+      return 'Root access is required to preview templates.';
+    if (error.status === 400 || error.status === 422)
+      return 'The server rejected the draft. Check the variable placement, links and HTML.';
+  }
+  return 'The server could not confirm this preview. Retry before saving or testing.';
+}
+
+/** The draft must be stable between edits. Changing the request immediately invalidates the last render. */
 export function useEmailTemplatePreview(
   templateCode: string,
   draft: EmailTemplateDraft,
   {
     enabled = true,
     delayMs = 500,
-  }: { enabled?: boolean; delayMs?: number } = {}
+    revision,
+    newTemplate,
+  }: {
+    enabled?: boolean;
+    delayMs?: number;
+    revision?: number | null;
+    newTemplate?: EmailTemplateCreateInput;
+  } = {}
 ): UseEmailTemplatePreviewReturn {
-  const [preview, setPreview] = useState<EmailTemplatePreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const latestRequest = useRef(0);
+  const [attempt, setAttempt] = useState(0);
+  const request = useMemo(
+    () =>
+      enabled && templateCode
+        ? { templateCode, draft, revision, newTemplate, attempt }
+        : null,
+    [enabled, templateCode, draft, revision, newTemplate, attempt]
+  );
+  const [result, setResult] = useState<{
+    request: typeof request;
+    preview: EmailTemplatePreview | null;
+    error: string | null;
+  } | null>(null);
   const hasRequested = useRef(false);
 
   useEffect(() => {
-    if (!enabled || !templateCode) return undefined;
-    // Render the initial draft straight away; debounce only subsequent edits.
-    const wait = hasRequested.current ? delayMs : 0;
-    const handle = window.setTimeout(() => {
-      hasRequested.current = true;
-      const id = ++latestRequest.current;
-      setIsLoading(true);
-      emailTemplatesService
-        .preview(templateCode, draft)
-        .then((result) => {
-          if (id !== latestRequest.current) return;
-          setPreview(result);
-          setError(null);
-        })
-        .catch((err: unknown) => {
-          if (id !== latestRequest.current) return;
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'The preview could not be rendered.'
-          );
-        })
-        .finally(() => {
-          if (id === latestRequest.current) setIsLoading(false);
-        });
-    }, wait);
-    return (): void => window.clearTimeout(handle);
-  }, [templateCode, draft, enabled, delayMs]);
+    if (!request) return;
+    let active = true;
+    const handle = window.setTimeout(
+      () => {
+        hasRequested.current = true;
+        const response = request.newTemplate
+          ? emailTemplatesService.previewNew(request.newTemplate)
+          : emailTemplatesService.preview(
+              request.templateCode,
+              request.draft,
+              request.revision
+            );
+        void response.then(
+          (preview) => {
+            if (active) setResult({ request, preview, error: null });
+          },
+          (error: unknown) => {
+            if (active)
+              setResult({
+                request,
+                preview: null,
+                error: previewFailure(error),
+              });
+          }
+        );
+      },
+      hasRequested.current || request.newTemplate ? delayMs : 0
+    );
+    return () => {
+      active = false;
+      window.clearTimeout(handle);
+    };
+  }, [request, delayMs]);
 
-  // Ignore responses that land after unmount.
-  useEffect(
-    () => (): void => {
-      latestRequest.current += 1;
-    },
-    []
-  );
-
-  return { preview, isLoading, error };
+  const current = request && result?.request === request ? result : null;
+  return {
+    preview: current?.preview ?? null,
+    isLoading: Boolean(request && !current),
+    error: current?.error ?? null,
+    retry: () => setAttempt((value) => value + 1),
+  };
 }

@@ -35,6 +35,9 @@ import {
   type EmailTemplateCreateResult,
   type EmailTemplateDynamicPurpose,
 } from '@/types/email-templates.types';
+import { useEmailTemplatePreview } from '@/hooks/useEmailTemplates';
+import { ApiError } from '@/utils/error-handler';
+import { EmailTemplatePreview } from './EmailTemplatePreview';
 import { VariableInsertMenu } from './VariableInsertMenu';
 import { insertAtCaret } from './caret';
 
@@ -128,16 +131,18 @@ function CreateTemplateForm({
     () => parseVariableList(variablesInput),
     [variablesInput]
   );
-  const validVariables = variables.filter((name) =>
-    EMAIL_TEMPLATE_VARIABLE_PATTERN.test(name)
+  const validVariables = useMemo(
+    () =>
+      variables.filter((name) => EMAIL_TEMPLATE_VARIABLE_PATTERN.test(name)),
+    [variables]
   );
   const invalidVariables = variables.filter(
     (name) => !EMAIL_TEMPLATE_VARIABLE_PATTERN.test(name)
   );
-  const required = requiredChoice.filter((name) =>
-    validVariables.includes(name)
+  const required = useMemo(
+    () => requiredChoice.filter((name) => validVariables.includes(name)),
+    [requiredChoice, validVariables]
   );
-
   const normalizedCode = code.trim().toLowerCase();
   const codeError = !normalizedCode
     ? 'Enter a code.'
@@ -152,11 +157,30 @@ function CreateTemplateForm({
     ? `Not a valid variable name: ${invalidVariables.join(', ')}.`
     : null;
 
-  const draftValidation = validateTemplateDraft(
-    { subjectTemplate: subject, htmlTemplate: html, textTemplate: text },
-    { allowedVariables: validVariables, requiredVariables: required }
+  const input = useMemo<EmailTemplateCreateInput>(
+    () => ({
+      templateCode: normalizedCode,
+      purpose,
+      allowedVariables: validVariables,
+      requiredVariables: required,
+      subjectTemplate: subject,
+      htmlTemplate: html,
+      textTemplate: text,
+    }),
+    [normalizedCode, purpose, validVariables, required, subject, html, text]
+  );
+  const draftValidation = useMemo(
+    () => validateTemplateDraft(input, { ...input, isDynamic: true }),
+    [input]
   );
   const isValid = !codeError && !variablesError && draftValidation.valid;
+  const { preview, isLoading, error, retry } = useEmailTemplatePreview(
+    normalizedCode,
+    input,
+    { enabled: isValid, newTemplate: input }
+  );
+  const ready = isValid && !!preview && !isLoading && !error;
+  const [plain, setPlain] = useState(false);
 
   const insertVariable = (token: string): void => {
     const field = lastFocused.current;
@@ -188,26 +212,18 @@ function CreateTemplateForm({
   ): Promise<void> => {
     event.preventDefault();
     setShowErrors(true);
-    if (!isValid) return;
+    if (!ready || isSubmitting) return;
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await onCreate({
-        templateCode: normalizedCode,
-        purpose,
-        allowedVariables: validVariables,
-        requiredVariables: required,
-        subjectTemplate: subject,
-        htmlTemplate: html,
-        textTemplate: text,
-      });
+      const result = await onCreate(input);
       setIsSubmitting(false);
       onCreated(result);
     } catch (err) {
       setSubmitError(
-        err instanceof Error
-          ? err.message
-          : 'The template could not be created.'
+        err instanceof ApiError && err.status === 409
+          ? 'This template code already exists. Choose another code.'
+          : 'The server could not confirm creation. Check the list before trying again.'
       );
       setIsSubmitting(false);
     }
@@ -374,6 +390,38 @@ function CreateTemplateForm({
         </ul>
       )}
 
+      {isValid && (
+        <>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setPlain((value) => !value)}
+            >
+              {plain ? 'Show HTML preview' : 'Show plain-text preview'}
+            </Button>
+            {error && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={retry}
+              >
+                Retry preview
+              </Button>
+            )}
+          </div>
+          <EmailTemplatePreview
+            subject={preview?.subject}
+            html={preview?.html ?? ''}
+            text={preview?.text}
+            mode={plain ? 'text' : 'html'}
+            isLoading={isLoading}
+            error={error}
+          />
+        </>
+      )}
       <DialogFooter>
         <Button
           type="button"
@@ -383,7 +431,11 @@ function CreateTemplateForm({
         >
           Cancel
         </Button>
-        <Button type="submit" loading={isSubmitting}>
+        <Button
+          type="submit"
+          loading={isSubmitting}
+          disabled={isValid && !ready}
+        >
           Create template
         </Button>
       </DialogFooter>

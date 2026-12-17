@@ -8,6 +8,7 @@
  * transport throws `ApiError` for non-2xx responses. Methods return payloads.
  */
 
+import { apiClient } from './api.client';
 import { deleteJson, getJson, postJson, putJson, seg } from './request';
 import type {
   EmailTemplateCreateInput,
@@ -73,8 +74,17 @@ function mapParts(raw: RawEmailTemplateParts): EmailTemplateDraft {
 }
 
 function mapDetail(raw: RawEmailTemplateDetail): EmailTemplateDetail {
+  const rules = raw.field_rules;
   return {
     ...mapSummary(raw),
+    testDelivery: raw.test_delivery ?? 'unavailable',
+    fieldRules: rules && {
+      subjectVariables: rules.subject_variables,
+      directLink: rules.direct_link,
+      bothBodies: rules.both_bodies,
+      standaloneText: rules.standalone_text,
+      forbiddenBodyVariables: rules.forbidden_body_variables,
+    },
     htmlTemplate: raw.html_template,
     textTemplate: raw.text_template,
     builtInDefault: raw.default ? mapParts(raw.default) : null,
@@ -87,6 +97,61 @@ function draftToBody(draft: EmailTemplateDraft): RawEmailTemplateParts {
     subject_template: draft.subjectTemplate,
     html_template: draft.htmlTemplate,
     text_template: draft.textTemplate,
+  };
+}
+
+function creationBody(
+  input: EmailTemplateCreateInput
+): RawEmailTemplateParts & {
+  template_code: string;
+  purpose: string;
+  allowed_variables: string[];
+  required_variables: string[];
+} {
+  return {
+    template_code: input.templateCode,
+    purpose: input.purpose,
+    allowed_variables: input.allowedVariables,
+    required_variables: input.requiredVariables,
+    ...draftToBody(input),
+  };
+}
+
+function versionedBody(
+  draft?: EmailTemplateDraft,
+  revision?: number | null
+): Partial<RawEmailTemplateParts> & { expected_revision?: number } {
+  return {
+    ...(draft && draftToBody(draft)),
+    ...(revision != null && { expected_revision: revision }),
+  };
+}
+
+function checkedPreview(
+  data: RawEmailTemplatePreviewResponse,
+  code: string,
+  revision?: number | null
+): EmailTemplatePreview {
+  if (
+    data?.template_code !== code.trim().toLowerCase() ||
+    (revision !== undefined && data.revision !== revision) ||
+    ![data.subject, data.html, data.text].every(
+      (part) => typeof part === 'string' && part.trim()
+    ) ||
+    !data.sample_variables ||
+    typeof data.sample_variables !== 'object' ||
+    Array.isArray(data.sample_variables) ||
+    !Object.values(data.sample_variables).every(
+      (value) => typeof value === 'string'
+    )
+  ) {
+    throw new Error('The server did not confirm the current preview.');
+  }
+  return {
+    subject: data.subject,
+    html: data.html,
+    text: data.text,
+    sampleVariables: data.sample_variables,
   };
 }
 
@@ -108,7 +173,14 @@ class EmailTemplatesService {
       templatePath(templateCode)
     );
     if (
-      typeof data?.template_code !== 'string' ||
+      data?.template_code !== templateCode.trim().toLowerCase() ||
+      !Array.isArray(data.allowed_variables) ||
+      !Array.isArray(data.required_variables) ||
+      (data.field_rules &&
+        (!Array.isArray(data.field_rules.both_bodies) ||
+          !Array.isArray(data.field_rules.standalone_text) ||
+          !Array.isArray(data.field_rules.subject_variables) ||
+          !Array.isArray(data.field_rules.forbidden_body_variables))) ||
       !Array.isArray(data.versions)
     ) {
       throw new Error(
@@ -122,25 +194,46 @@ class EmailTemplatesService {
   async create(
     input: EmailTemplateCreateInput
   ): Promise<EmailTemplateCreateResult> {
-    const data = await postJson<RawCreateEmailTemplateResponse>(BASE, {
-      template_code: input.templateCode,
-      purpose: input.purpose,
-      allowed_variables: input.allowedVariables,
-      required_variables: input.requiredVariables,
-      ...draftToBody(input),
-    });
+    const data = await postJson<RawCreateEmailTemplateResponse>(
+      BASE,
+      creationBody(input)
+    );
+    if (
+      data?.success !== true ||
+      data.template_code !== input.templateCode.trim().toLowerCase() ||
+      data.is_enabled !== true ||
+      data.version !== 1 ||
+      data.revision !== 1
+    ) {
+      throw new Error(
+        'The server did not confirm creation. Check the list before trying again.'
+      );
+    }
     return { templateCode: data.template_code, version: data.version };
   }
 
   /** PUT /admin/email-templates/{code} — save and activate a new version (re-enables). Returns it. */
   async update(
     templateCode: string,
-    draft: EmailTemplateDraft
+    draft: EmailTemplateDraft,
+    revision?: number | null
   ): Promise<number | null> {
     const data = await putJson<RawUpdateEmailTemplateResponse>(
       templatePath(templateCode),
-      draftToBody(draft)
+      versionedBody(draft, revision)
     );
+    if (
+      data?.success !== true ||
+      data.template_code !== templateCode.trim().toLowerCase() ||
+      data.is_enabled !== true ||
+      !Number.isSafeInteger(data.version) ||
+      (data.version ?? 0) < 1 ||
+      (revision != null && data.revision !== revision + 1)
+    ) {
+      throw new Error(
+        'The server did not confirm the saved version. Compare before trying again.'
+      );
+    }
     return data.version;
   }
 
@@ -158,29 +251,45 @@ class EmailTemplatesService {
    */
   async preview(
     templateCode: string,
-    draft?: EmailTemplateDraft
+    draft?: EmailTemplateDraft,
+    revision?: number | null
   ): Promise<EmailTemplatePreview> {
     const data = await postJson<RawEmailTemplatePreviewResponse>(
       templatePath(templateCode, '/preview'),
-      draft ? draftToBody(draft) : {}
+      versionedBody(draft, revision)
     );
-    return {
-      subject: data.subject,
-      html: data.html,
-      text: data.text,
-      sampleVariables: data.sample_variables,
-    };
+    return checkedPreview(data, templateCode, revision);
+  }
+
+  async previewNew(
+    input: EmailTemplateCreateInput
+  ): Promise<EmailTemplatePreview> {
+    const data = await postJson<RawEmailTemplatePreviewResponse>(
+      BASE + '/preview-new',
+      creationBody(input)
+    );
+    return checkedPreview(data, input.templateCode, null);
   }
 
   /** POST /admin/email-templates/{code}/send-test — to the caller's own verified address only. */
   async sendTest(
     templateCode: string,
-    draft?: EmailTemplateDraft
+    draft?: EmailTemplateDraft,
+    revision?: number | null
   ): Promise<SendTestResult> {
-    const data = await postJson<RawSendTestResponse>(
+    const data = await apiClient.postOnce<RawSendTestResponse>(
       templatePath(templateCode, '/send-test'),
-      draft ? draftToBody(draft) : {}
+      versionedBody(draft, revision)
     );
+    if (
+      data?.success !== true ||
+      data.template_code !== templateCode.trim().toLowerCase() ||
+      !['mailpit', 'fake'].includes(data.provider) ||
+      typeof data.recipient_masked !== 'string' ||
+      !data.recipient_masked.trim()
+    ) {
+      throw new Error('The capture service did not confirm this test.');
+    }
     return { recipientMasked: data.recipient_masked, provider: data.provider };
   }
 

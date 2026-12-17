@@ -28,6 +28,8 @@ import type {
   UserSearchResponse,
 } from '@/types/user.types';
 import type { User, UserProfileResponse, UserType } from '@/types/auth.types';
+import { apiClient } from './api.client';
+import { ApiError } from '@/utils/error-handler';
 import type { BaseResponse } from '@/types/api.types';
 
 /**
@@ -153,11 +155,29 @@ class UserService {
     );
   }
 
-  /** Emails the user a reset link; never returns a password. */
-  async resetUserPassword(userHash: string): Promise<ResetPasswordResponse> {
-    return await postFormJson<ResetPasswordResponse>(
-      `/users/${seg(userHash)}/reset-password`
+  /** Identity selects the configured product destination. Never substitute the console origin. */
+  async resetUserPassword(
+    userHash: string,
+    operator: string
+  ): Promise<ResetPasswordResponse> {
+    const result = await apiClient.postOnce<ResetPasswordResponse>(
+      `/users/${seg(userHash)}/reset-password`,
+      undefined,
+      { 'X-Expected-Operator': operator }
     );
+    if (
+      result?.success !== true ||
+      result.user?.user_hash !== userHash ||
+      result.reset_data?.delivery_status !== 'accepted' ||
+      typeof result.reset_data.has_delivery_target !== 'boolean'
+    ) {
+      throw new ApiError(
+        'The request could not be confirmed.',
+        503,
+        'UNCONFIRMED'
+      );
+    }
+    return result;
   }
 
   /** Soft delete: deactivates the account and its group memberships. */

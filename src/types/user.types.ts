@@ -112,8 +112,8 @@ export interface ResetPasswordResponse extends BaseResponse {
     username: string;
   };
   reset_data: {
-    expires_at: string;
-    delivery_status: string;
+    expires_at: string | null;
+    delivery_status: 'accepted';
     has_delivery_target: boolean;
   };
   instructions: string;

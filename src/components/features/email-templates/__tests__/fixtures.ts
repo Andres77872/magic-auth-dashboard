@@ -33,6 +33,7 @@ export function makeDetail(
 ): EmailTemplateDetail {
   return {
     ...makeSummary(),
+    testDelivery: 'available',
     htmlTemplate: ACTIVATION_HTML,
     textTemplate: ACTIVATION_TEXT,
     builtInDefault: {

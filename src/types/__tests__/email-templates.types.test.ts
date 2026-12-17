@@ -143,7 +143,7 @@ describe('validateTemplateDraft', () => {
 
   it('ignores tags inside HTML comments (Outlook conditional blocks)', () => {
     const html =
-      '<!--[if mso]><o:OfficeDocumentSettings><section></section><![endif]--><p>$activation_link</p>';
+      '<!--[if mso]><o:OfficeDocumentSettings><section></section><![endif]--><a href="$activation_link">Activate</a>';
     expect(
       validateTemplateDraft(draft({ htmlTemplate: html }), OPTS).valid
     ).toBe(true);
@@ -253,6 +253,160 @@ describe('draftFieldIssues', () => {
   it('flags a multi-line subject', () => {
     expect(
       draftFieldIssues(draft({ subjectTemplate: 'a\nb' }), OPTS_FIELDS).subject
+    ).toBe(true);
+  });
+});
+
+describe('field placement', () => {
+  it.each([
+    ['subject only', '$activation_link', '<p>Activate</p>', 'Activate', false],
+    [
+      'HTML only',
+      'Activate',
+      '<a href="$activation_link">Open</a>',
+      'Activate',
+      false,
+    ],
+    [
+      'both',
+      'Activate',
+      '<a href="$activation_link">Open</a>',
+      'Open $activation_link',
+      true,
+    ],
+    [
+      'hidden',
+      'Activate',
+      '<a hidden href="$activation_link">Open</a>',
+      '$activation_link',
+      false,
+    ],
+    [
+      'redirect',
+      'Activate',
+      '<a href="https://example.test/?go=$activation_link">Open</a>',
+      '$activation_link',
+      false,
+    ],
+    [
+      'suffix',
+      'Activate',
+      '<a href="$activation_link">Open</a>',
+      '$activation_link.',
+      false,
+    ],
+    [
+      'literal dollar',
+      'Activate',
+      '<a href="$activation_link">Open</a>',
+      '$$activation_link',
+      false,
+    ],
+  ] as const)(
+    'activation case %s',
+    (_label, subjectTemplate, htmlTemplate, textTemplate, valid) => {
+      expect(
+        validateTemplateDraft(
+          { subjectTemplate, htmlTemplate, textTemplate },
+          OPTS
+        ).valid
+      ).toBe(valid);
+    }
+  );
+
+  it.each([
+    ['password_reset', 'reset_link', []],
+    ['admin_password_reset', 'reset_link', ['admin_notice']],
+    ['security_notification', null, ['message']],
+    ['delivery_operation', null, ['status_summary']],
+    [
+      'email_credit_grant_notification',
+      'action_url',
+      ['credits', 'expires_at'],
+    ],
+    ['patreon_link_proof', 'patreon_link_proof_url', ['proof_token']],
+    ['ops_notice', null, ['notice']],
+  ] as const)(
+    'checks visible content and the alternate body for %s',
+    (code, link, both) => {
+      const required = link ? [link, ...both] : [...both];
+      const options = {
+        allowedVariables: [...required, 'lookup_id', 'app_name'],
+        requiredVariables: required,
+        fieldRules: {
+          subjectVariables: ['app_name'],
+          directLink: link,
+          bothBodies: [...both],
+          standaloneText: required.filter(
+            (name) => name === link || name === 'proof_token'
+          ),
+          forbiddenBodyVariables: ['lookup_id'],
+        },
+      };
+      const htmlTemplate =
+        (link ? '<a href="$' + link + '">Open</a>' : '') +
+        '<p>' +
+        both.map((n) => '$' + n).join(' ') +
+        '</p>';
+      const textTemplate = required.map((n) => '$' + n).join(' ');
+      const complete = {
+        htmlTemplate,
+        textTemplate,
+        subjectTemplate: code + ' $app_name',
+      };
+      expect(validateTemplateDraft(complete, options).errors).toEqual([]);
+      expect(
+        draftFieldIssues(
+          { ...complete, subjectTemplate: '$lookup_id' },
+          options
+        ).subject
+      ).toBe(true);
+      expect(
+        draftFieldIssues({ ...complete, textTemplate: 'Missing' }, options).text
+      ).toBe(true);
+      expect(
+        draftFieldIssues(
+          { ...complete, htmlTemplate: '<!-- ' + htmlTemplate + ' -->' },
+          options
+        ).html
+      ).toBe(true);
+      expect(
+        draftFieldIssues(
+          { ...complete, htmlTemplate: htmlTemplate + ' $lookup_id' },
+          options
+        ).html
+      ).toBe(true);
+    }
+  );
+
+  it('checks dynamic references, variable permissions and UTF-8 bytes independently', () => {
+    const sample = {
+      subjectTemplate: 'Hi',
+      htmlTemplate: '<a href="/help">Help</a>',
+      textTemplate: 'Hello',
+    };
+    const opts = {
+      isDynamic: true,
+      allowedVariables: [],
+      requiredVariables: [],
+    };
+    expect(validateTemplateDraft(sample, opts).fields.html).toBe(true);
+    const valid = {
+      ...sample,
+      htmlTemplate: '<a href="https://example.test/help">Help</a>',
+    };
+    expect(validateTemplateDraft(valid, opts).valid).toBe(true);
+    expect(
+      validateTemplateDraft(valid, {
+        ...opts,
+        allowedVariables: ['access_token'],
+      }).valid
+    ).toBe(false);
+    expect(
+      validateTemplateDraft(
+        { ...valid, textTemplate: 'あ'.repeat(22000) },
+        opts
+      ).fields.text
     ).toBe(true);
   });
 });

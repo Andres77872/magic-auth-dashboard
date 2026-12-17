@@ -30,6 +30,7 @@ describe('SignInForm', () => {
       dismissSessionExpiryWarning: vi.fn<() => void>(),
       isAuthenticated: false,
       platformLogin,
+      reauthenticate: vi.fn<() => Promise<boolean>>().mockResolvedValue(false),
       isLoading: false,
       logout: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       refreshExpiresAt: null,

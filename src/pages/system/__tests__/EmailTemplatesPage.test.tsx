@@ -28,6 +28,8 @@ import type {
   UseEmailTemplatesReturn,
 } from '@/hooks/useEmailTemplates';
 
+import { ApiError } from '@/utils/error-handler';
+
 const showToast = vi.fn();
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ showToast }) }));
 
@@ -41,10 +43,16 @@ vi.mock('@/contexts', async (importOriginal) => ({
 let listState: UseEmailTemplatesReturn;
 let detailState: UseEmailTemplateReturn;
 vi.mock('@/hooks/useEmailTemplates', () => ({
+  REVISION_ERROR: 'Compare revisions.',
   useEmailTemplates: () => listState,
   useEmailTemplate: () => detailState,
   useEmailTemplatePreview: () => ({
-    preview: null,
+    preview: {
+      subject: 'Example',
+      html: '<p>Example</p>',
+      text: 'Example',
+      sampleVariables: {},
+    },
     isLoading: false,
     error: null,
   }),
@@ -295,7 +303,9 @@ describe('EmailTemplatesPage', () => {
     listState = makeListState({
       createTemplate: vi
         .fn<UseEmailTemplatesReturn['createTemplate']>()
-        .mockRejectedValue(new Error('Email template code already exists')),
+        .mockRejectedValue(
+          new ApiError('Email template code already exists', 409)
+        ),
     });
     renderAt('/email-templates');
     fireEvent.click(screen.getByRole('button', { name: 'Create template' }));
@@ -316,7 +326,7 @@ describe('EmailTemplatesPage', () => {
     fireEvent.click(form.getByRole('button', { name: 'Create template' }));
 
     expect(await form.findByRole('alert')).toHaveTextContent(
-      'Email template code already exists'
+      'This template code already exists.'
     );
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/email-templates'

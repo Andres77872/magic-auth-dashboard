@@ -21,6 +21,7 @@ vi.mock('@/services/email-templates.service', () => ({
     update: vi.fn(),
     disable: vi.fn(),
     preview: vi.fn(),
+    previewNew: vi.fn(),
     sendTest: vi.fn(),
     rollback: vi.fn(),
   },
@@ -98,7 +99,7 @@ describe('useEmailTemplate', () => {
     await act(async () => {
       await expect(result.current.save(DRAFT)).resolves.toBe(3);
     });
-    expect(service.update).toHaveBeenCalledWith('email_activation', DRAFT);
+    expect(service.update).toHaveBeenCalledWith('email_activation', DRAFT, 1);
 
     await act(async () => {
       await result.current.rollback(1);
@@ -107,7 +108,7 @@ describe('useEmailTemplate', () => {
     });
     expect(service.rollback).toHaveBeenCalledWith('email_activation', 1);
     expect(service.disable).toHaveBeenCalledWith('email_activation');
-    expect(service.sendTest).toHaveBeenCalledWith('email_activation', DRAFT);
+    expect(service.sendTest).toHaveBeenCalledWith('email_activation', DRAFT, 1);
     // Initial load + one refresh per save / rollback / disable (send-test changes nothing).
     expect(service.get).toHaveBeenCalledTimes(4);
   });
@@ -161,7 +162,66 @@ describe('useEmailTemplatePreview', () => {
     expect(service.preview).not.toHaveBeenCalled();
   });
 
-  it('renders the initial draft, re-renders edits and keeps the last good render on failure', async () => {
+  it('invalidates the render during debounce and ignores stale responses, revision changes and paused edits', async () => {
+    const sample = {
+      subject: 'initial',
+      html: '<p>ok</p>',
+      text: 'ok',
+      sampleVariables: {},
+    };
+    let finish!: (value: typeof sample) => void;
+    service.preview
+      .mockResolvedValueOnce(sample)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      )
+      .mockResolvedValueOnce({ ...sample, subject: 'newest' });
+    const initialProps = {
+      code: 'email_activation',
+      draft: DRAFT,
+      revision: 1,
+      enabled: true,
+    };
+    const { result, rerender } = renderHook(
+      ({ code, draft, revision, enabled }) =>
+        useEmailTemplatePreview(code, draft, {
+          revision,
+          enabled,
+          delayMs: 10,
+        }),
+      { initialProps }
+    );
+    await waitFor(() =>
+      expect(result.current.preview?.subject).toBe('initial')
+    );
+    rerender({
+      ...initialProps,
+      draft: { ...DRAFT, subjectTemplate: 'middle' },
+    });
+    expect(result.current.preview).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+    await waitFor(() => expect(service.preview).toHaveBeenCalledTimes(2));
+    rerender({
+      ...initialProps,
+      draft: { ...DRAFT, subjectTemplate: 'newest' },
+    });
+    await waitFor(() => expect(result.current.preview?.subject).toBe('newest'));
+    await act(async () => {
+      finish({ ...sample, subject: 'late' });
+      await Promise.resolve();
+    });
+    expect(result.current.preview?.subject).toBe('newest');
+    rerender({ ...initialProps, revision: 2 });
+    expect(result.current.preview).toBeNull();
+    rerender({ ...initialProps, code: 'password_reset', enabled: false });
+    expect(result.current.preview).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('renders the initial draft, re-renders edits and invalidates the last render on failure', async () => {
     service.preview.mockResolvedValueOnce({
       subject: 'one',
       html: '<p>1</p>',
@@ -174,7 +234,11 @@ describe('useEmailTemplatePreview', () => {
       { initialProps: { draft: DRAFT } }
     );
     await waitFor(() => expect(result.current.preview?.subject).toBe('one'));
-    expect(service.preview).toHaveBeenCalledWith('email_activation', DRAFT);
+    expect(service.preview).toHaveBeenCalledWith(
+      'email_activation',
+      DRAFT,
+      undefined
+    );
 
     service.preview.mockRejectedValueOnce(
       new Error('disallowed HTML tag <script>')
@@ -182,14 +246,24 @@ describe('useEmailTemplatePreview', () => {
     const edited = { ...DRAFT, htmlTemplate: '<p>$x!</p>' };
     rerender({ draft: edited });
 
-    await waitFor(() =>
-      expect(result.current.error).toBe('disallowed HTML tag <script>')
-    );
+    await waitFor(() => expect(result.current.error).toContain('Retry'));
     expect(service.preview).toHaveBeenLastCalledWith(
       'email_activation',
-      edited
+      edited,
+      undefined
     );
-    expect(result.current.preview?.subject).toBe('one');
+    expect(result.current.preview).toBeNull();
+    service.preview.mockResolvedValueOnce({
+      subject: 'corrected',
+      html: '<p>ok</p>',
+      text: 'ok',
+      sampleVariables: {},
+    });
+    rerender({ draft: { ...DRAFT, subjectTemplate: 'corrected' } });
+    await waitFor(() =>
+      expect(result.current.preview?.subject).toBe('corrected')
+    );
+    expect(result.current.error).toBeNull();
     expect(result.current.isLoading).toBe(false);
   });
 });

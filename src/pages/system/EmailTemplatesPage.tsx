@@ -196,7 +196,7 @@ export function EmailTemplateEditorPage(): React.JSX.Element {
     content = (
       <EmailTemplateEditor
         // Re-initialise the draft whenever the active version changes (save / restore).
-        key={`${template.templateCode}:${template.version ?? 'none'}`}
+        key={`${template.templateCode}:${template.revision ?? template.version ?? 'none'}`}
         template={template}
         onSave={save}
         onRollback={rollback}

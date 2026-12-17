@@ -21,7 +21,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/common';
 import { useAuth, useToast, useUserActions, useUserType } from '@/hooks';
-import { formatDateTime } from '@/utils/formatters';
+import { userService } from '@/services/user.service';
+import { UserResetDialog } from './UserResetDialog';
 import { ROUTES } from '@/utils/routes';
 import type { User } from '@/types/auth.types';
 import { ChangeUserTypeDialog } from './ChangeUserTypeDialog';
@@ -49,7 +50,22 @@ type Dialog =
   | 'hardDelete'
   | null;
 
-export function UserActionsMenu({
+export function UserActionsMenu(
+  props: UserActionsMenuProps
+): React.JSX.Element | null {
+  const { user: operator } = useAuth();
+  const { user } = props;
+  const identity = [
+    operator?.user_hash,
+    operator?.user_type,
+    user.user_hash,
+    user.user_type,
+    user.is_active,
+  ];
+  return <BoundUserActions key={JSON.stringify(identity)} {...props} />;
+}
+
+function BoundUserActions({
   user,
   onUserUpdated,
   onUserRemoved,
@@ -62,12 +78,36 @@ export function UserActionsMenu({
   const { showToast } = useToast();
   const actions = useUserActions();
 
+  const [activity, setActivity] = useState<
+    'unknown' | 'checking' | 'active' | 'unavailable'
+  >('unknown');
+  const needsLookup =
+    userType === 'root' &&
+    user.user_type !== 'root' &&
+    typeof user.is_active !== 'boolean';
+  const checkTarget = async (open: boolean): Promise<void> => {
+    if (!open || !needsLookup || activity === 'checking') return;
+    setActivity('checking');
+    try {
+      const profile = await userService.getUserByHash(user.user_hash);
+      setActivity(
+        profile.success &&
+          profile.user?.user_hash === user.user_hash &&
+          profile.user.user_type === user.user_type &&
+          profile.user.is_active === true
+          ? 'active'
+          : 'unavailable'
+      );
+    } catch {
+      setActivity('unavailable');
+    }
+  };
   const caps = getUserCapabilities(
     { userType, userHash: currentUser?.user_hash },
     {
       user_hash: user.user_hash,
       user_type: user.user_type,
-      is_active: user.is_active,
+      is_active: needsLookup && activity === 'active' ? true : user.is_active,
     }
   );
   const refresh = (): void => onUserUpdated?.();
@@ -89,29 +129,6 @@ export function UserActionsMenu({
     }
   };
 
-  const handleReset = async (): Promise<void> => {
-    try {
-      const res = await actions.resetPassword(user.user_hash);
-      const expires = res.reset_data?.expires_at
-        ? ` The link expires ${formatDateTime(res.reset_data.expires_at)}.`
-        : '';
-      showToast(
-        res.reset_data?.has_delivery_target === false
-          ? `${user.username} has no verified email, so no reset link could be sent.`
-          : `Password reset link sent to ${user.username}.${expires}`,
-        res.reset_data?.has_delivery_target === false ? 'warning' : 'success'
-      );
-      close();
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : 'The reset link could not be sent.',
-        'error'
-      );
-    }
-  };
-
   const hasAnyAction =
     !hideViewProfile ||
     caps.canEdit ||
@@ -126,7 +143,7 @@ export function UserActionsMenu({
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => void checkTarget(open)}>
         <DropdownMenuTrigger asChild>
           {trigger === 'button' ? (
             <Button variant="secondary">
@@ -168,6 +185,13 @@ export function UserActionsMenu({
             <DropdownMenuItem onSelect={() => setDialog('type')}>
               <ShieldHalf className="h-4 w-4" aria-hidden="true" />
               Change user type
+            </DropdownMenuItem>
+          )}
+          {needsLookup && !caps.canResetPassword && (
+            <DropdownMenuItem disabled>
+              {activity === 'unavailable'
+                ? 'Reset eligibility unavailable'
+                : 'Checking account status…'}
             </DropdownMenuItem>
           )}
           {caps.canResetPassword && (
@@ -214,16 +238,9 @@ export function UserActionsMenu({
         onChanged={refresh}
       />
 
-      <ConfirmDialog
-        isOpen={dialog === 'reset'}
-        onClose={close}
-        onConfirm={() => void handleReset()}
-        variant="info"
-        title="Send password reset"
-        message={`${user.username} will get an email with a single-use link to choose a new password. Their current password keeps working until they use it.`}
-        confirmText="Send link"
-        isLoading={actions.pending === 'resetPassword'}
-      />
+      {dialog === 'reset' && caps.canResetPassword && (
+        <UserResetDialog target={user} onClose={close} />
+      )}
       <ConfirmDialog
         isOpen={dialog === 'deactivate'}
         onClose={close}

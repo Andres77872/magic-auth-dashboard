@@ -12,6 +12,7 @@ describe('EmailTemplatePreview', () => {
     expect(iframe).not.toBeNull();
     // Empty sandbox => no scripts, no same-origin.
     expect(iframe?.getAttribute('sandbox')).toBe('');
+    expect(iframe?.getAttribute('srcdoc')).toContain("default-src 'none'");
     // HTML is passed via srcdoc, never injected into the dashboard DOM.
     expect(iframe?.getAttribute('srcdoc')).toContain('Hello $app_name');
     expect(container.querySelector('script')).toBeNull();

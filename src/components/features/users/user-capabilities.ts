@@ -30,7 +30,7 @@ interface Target {
  *
  * - Nobody can deactivate, delete or retype their own account.
  * - Only root can change user types, hard-delete, or act on root accounts.
- * - Password resets are not available for root accounts.
+ * - Only root can request recovery for another confirmed active non-root user.
  * - Inactive accounts can't be changed further (the API can't find them).
  */
 export function getUserCapabilities(
@@ -61,7 +61,13 @@ export function getUserCapabilities(
   return {
     canEdit: canActOnTarget,
     canChangeType: isRoot && !isSelf,
-    canResetPassword: canActOnTarget && !targetIsRoot,
+    canResetPassword:
+      isRoot &&
+      !!actor.userHash &&
+      !!target.user_hash &&
+      !isSelf &&
+      target.is_active === true &&
+      (target.user_type === 'consumer' || target.user_type === 'admin'),
     canDeactivate: canActOnTarget && !isSelf,
     canDelete: canActOnTarget && !isSelf,
     canHardDelete: isRoot && !isSelf,

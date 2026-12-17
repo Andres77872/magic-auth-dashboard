@@ -19,7 +19,10 @@ interface UseUserActionsReturn {
   deactivateUser: (userHash: string) => Promise<void>;
   deleteUser: (userHash: string) => Promise<void>;
   hardDeleteUser: (userHash: string) => Promise<void>;
-  resetPassword: (userHash: string) => Promise<ResetPasswordResponse>;
+  resetPassword: (
+    userHash: string,
+    operator: string
+  ) => Promise<ResetPasswordResponse>;
   changeUserType: (userHash: string, userType: UserType) => Promise<void>;
   bulkDeactivate: (
     userHashes: string[]
@@ -74,8 +77,10 @@ export function useUserActions(): UseUserActionsReturn {
   );
 
   const resetPassword = useCallback(
-    (userHash: string) =>
-      run('resetPassword', () => userService.resetUserPassword(userHash)),
+    (userHash: string, operator: string) =>
+      run('resetPassword', () =>
+        userService.resetUserPassword(userHash, operator)
+      ),
     [run]
   );
 

@@ -14,6 +14,7 @@ interface RequestConfig {
   params?: Record<string, string | number>;
   skipAuth?: boolean;
   skipRefresh?: boolean;
+  requireOkStatus?: boolean;
   retries?: number;
   isFormData?: boolean;
   isMultipart?: boolean;
@@ -563,6 +564,13 @@ class ApiClient {
     response = reconciledValidation.response;
     requestGeneration = reconciledValidation.generation;
 
+    if (config.requireOkStatus && response.ok && response.status !== 200) {
+      throw new ApiError(
+        'The operation could not be confirmed.',
+        503,
+        'UNCONFIRMED'
+      );
+    }
     let data: T;
     try {
       data = await this.handleResponse<T>(
@@ -640,6 +648,22 @@ class ApiClient {
       method: HttpMethod.POST,
       body: data,
       skipAuth,
+    });
+  }
+
+  /** A sensitive delivery has no safe automatic replay, even after session rotation. */
+  async postOnce<T>(
+    endpoint: string,
+    body?: unknown,
+    headers?: Record<string, string>
+  ): Promise<T> {
+    return this.requestWithRetry<T>(endpoint, {
+      method: HttpMethod.POST,
+      headers,
+      body,
+      skipRefresh: true,
+      retries: 0,
+      requireOkStatus: true,
     });
   }
 

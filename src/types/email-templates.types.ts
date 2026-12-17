@@ -55,8 +55,34 @@ export interface RawEmailTemplateVersion {
   created_at: string | null;
 }
 
+export type TestDelivery =
+  | 'available'
+  | 'disabled'
+  | 'no_verified_address'
+  | 'capture_unavailable'
+  | 'blocked'
+  | 'unavailable';
+
+interface RawFieldRules {
+  subject_variables: string[];
+  direct_link: string | null;
+  both_bodies: string[];
+  standalone_text: string[];
+  forbidden_body_variables: string[];
+}
+
+export interface FieldRules {
+  subjectVariables: string[];
+  directLink: string | null;
+  bothBodies: string[];
+  standaloneText: string[];
+  forbiddenBodyVariables: string[];
+}
+
 /** `GET /admin/email-templates/{code}` — no `success` key. */
 export interface RawEmailTemplateDetail extends RawEmailTemplateSummary {
+  field_rules?: RawFieldRules;
+  test_delivery?: TestDelivery;
   html_template: string;
   text_template: string;
   /** In-code parts for built-in codes; `null` for dynamic codes. */
@@ -74,6 +100,7 @@ export interface RawEmailTemplatesListResponse {
 
 /** `POST /admin/email-templates/{code}/preview` — no `success` key. */
 export interface RawEmailTemplatePreviewResponse {
+  revision: number | null;
   template_code: string;
   subject: string;
   html: string;
@@ -167,6 +194,8 @@ export interface EmailTemplateDraft {
 }
 
 export interface EmailTemplateDetail extends EmailTemplateSummary {
+  fieldRules?: FieldRules;
+  testDelivery: TestDelivery;
   htmlTemplate: string;
   textTemplate: string;
   /** The in-code parts of a built-in code; `null` for dynamic templates. */
@@ -270,7 +299,7 @@ export function emailTemplateSourceBadge(
 // Mirrors api.auth `src/Util/email/template_validation.py`.
 export const EMAIL_TEMPLATE_LIMITS = {
   subject: 255,
-  html: 100_000,
+  bodyBytes: 65_535,
   text: 40_000,
   code: 100,
 } as const;
@@ -278,7 +307,8 @@ export const EMAIL_TEMPLATE_LIMITS = {
 export const EMAIL_TEMPLATE_CODE_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 export const EMAIL_TEMPLATE_VARIABLE_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-const PLACEHOLDER_RE = /\$\{?([a-zA-Z_][a-zA-Z0-9_]*)\}?/g;
+const PLACEHOLDER_RE =
+  /\$\$|\$\{([a-zA-Z_][a-zA-Z0-9_]*)\}|\$([a-zA-Z_][a-zA-Z0-9_]*)/g;
 const COMMENT_RE = /<!--[\s\S]*?-->/g;
 const START_TAG_RE = /<([a-zA-Z][a-zA-Z0-9]*)(?=[\s/>])/g;
 const ALLOWED_HTML_TAGS = new Set([
@@ -358,7 +388,7 @@ const ALLOWED_URL_SCHEMES = new Set(['http', 'https', 'mailto']);
 export function extractPlaceholders(text: string): string[] {
   const found = new Set<string>();
   for (const match of text.matchAll(PLACEHOLDER_RE)) {
-    found.add(match[1]);
+    if (match[1] ?? match[2]) found.add(match[1] ?? match[2]);
   }
   return [...found];
 }
@@ -402,120 +432,226 @@ function scanHtml(html: string): HtmlIssues {
   };
 }
 
-export interface DraftValidationResult {
-  valid: boolean;
-  errors: string[];
-}
-
-export function validateTemplateDraft(
-  draft: EmailTemplateDraft,
-  options: { allowedVariables: string[]; requiredVariables: string[] }
-): DraftValidationResult {
-  const errors: string[] = [];
-  const { subjectTemplate, htmlTemplate, textTemplate } = draft;
-
-  if (!subjectTemplate.trim()) errors.push('Subject is required.');
-  if (/[\r\n]/.test(subjectTemplate))
-    errors.push('Subject must be a single line.');
-  if (subjectTemplate.length > EMAIL_TEMPLATE_LIMITS.subject) {
-    errors.push(
-      `Subject is longer than ${EMAIL_TEMPLATE_LIMITS.subject} characters.`
-    );
-  }
-  if (!htmlTemplate.trim()) errors.push('HTML body is required.');
-  if (htmlTemplate.length > EMAIL_TEMPLATE_LIMITS.html) {
-    errors.push(
-      `HTML body is longer than ${EMAIL_TEMPLATE_LIMITS.html.toLocaleString('en-US')} characters.`
-    );
-  }
-  if (!textTemplate.trim()) errors.push('Plain-text body is required.');
-  if (textTemplate.length > EMAIL_TEMPLATE_LIMITS.text) {
-    errors.push(
-      `Plain-text body is longer than ${EMAIL_TEMPLATE_LIMITS.text.toLocaleString('en-US')} characters.`
-    );
-  }
-
-  const allowed = new Set(options.allowedVariables);
-  const used = new Set<string>([
-    ...extractPlaceholders(subjectTemplate),
-    ...extractPlaceholders(htmlTemplate),
-    ...extractPlaceholders(textTemplate),
-  ]);
-
-  const unknown = [...used].filter((name) => !allowed.has(name));
-  if (unknown.length) {
-    errors.push(
-      `Unknown variable(s): ${unknown.map((v) => '$' + v).join(', ')}.`
-    );
-  }
-
-  const missing = options.requiredVariables.filter((name) => !used.has(name));
-  if (missing.length) {
-    errors.push(
-      `Must include required variable(s): ${missing.map((v) => '$' + v).join(', ')}.`
-    );
-  }
-
-  const html = scanHtml(htmlTemplate);
-  if (html.forbiddenTag) {
-    errors.push(`HTML contains a disallowed tag (<${html.forbiddenTag}>).`);
-  }
-  if (html.unknownTag) {
-    errors.push(
-      `HTML contains a tag that email templates don't support (<${html.unknownTag}>).`
-    );
-  }
-  if (html.eventHandler) {
-    errors.push('HTML contains an inline event handler (on… attribute).');
-  }
-  if (html.badScheme) {
-    errors.push(
-      `HTML links may only use http, https or mailto (found ${html.badScheme}:).`
-    );
-  }
-
-  return { valid: errors.length === 0, errors };
-}
-
-// ─── Which editable field(s) a validation problem belongs to ───────────────
-// Drives the per-body "has issues" marker so an error in the hidden body is
-// not missed. `requiredVariables` (a cross-field rule) is intentionally not
-// attributed to a single field — the aggregate error list still reports it.
 export interface DraftFieldIssues {
   subject: boolean;
   html: boolean;
   text: boolean;
 }
 
+export interface DraftValidationResult {
+  valid: boolean;
+  errors: string[];
+  fields: DraftFieldIssues;
+}
+
+interface DraftOptions {
+  allowedVariables: string[];
+  requiredVariables?: string[];
+  fieldRules?: FieldRules;
+  isDynamic?: boolean;
+}
+
+const ACTIONS = new Set([
+  'reset_link',
+  'activation_link',
+  'patreon_link_proof_url',
+  'action_url',
+]);
+const RESERVED =
+  /(?:^|_)(?:password|token|secret|credential|proof|api_key|lookup_id|idempotency_key)(?:_|$)/i;
+
+function fallbackRules(options: DraftOptions): FieldRules {
+  const required = options.requiredVariables ?? [];
+  const action = required.find((name) => ACTIONS.has(name)) ?? null;
+  return {
+    subjectVariables: options.allowedVariables.filter((name) =>
+      action
+        ? ['app_name', 'credits'].includes(name)
+        : !ACTIONS.has(name) && !RESERVED.test(name)
+    ),
+    directLink: action,
+    bothBodies: required.filter((name) => name !== action),
+    standaloneText: required.filter(
+      (name) => name === action || name === 'proof_token'
+    ),
+    forbiddenBodyVariables: ['lookup_id'],
+  };
+}
+
+function standalone(text: string, name: string): boolean {
+  const matches = [...text.matchAll(PLACEHOLDER_RE)].filter(
+    (match) => (match[1] ?? match[2]) === name
+  );
+  return (
+    matches.length > 0 &&
+    matches.every((match) => {
+      const end = match.index + match[0].length;
+      return (
+        (match.index === 0 || /\s/.test(text[match.index - 1])) &&
+        (end === text.length || /\s/.test(text[end]))
+      );
+    })
+  );
+}
+
+// Use an inert template. Never attach the draft to the document or fetch its assets.
+// This is quick feedback only. The server validates the full markup and rendered URLs.
+function placement(
+  html: string,
+  action: string | null
+): { direct: boolean; visible: string; relative: boolean } {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const part = template.content;
+  part
+    .querySelectorAll(
+      'style,title,head,script,[hidden],[inert],[aria-hidden="true"]'
+    )
+    .forEach((node) => node.remove());
+  part.querySelectorAll('[style]').forEach((node) => {
+    const style = node.getAttribute('style')?.replace(/\s/g, '') ?? '';
+    if (/display:none|visibility:hidden|opacity:0(?:[;!]|$)/i.test(style))
+      node.remove();
+  });
+  const direct =
+    action &&
+    [...part.querySelectorAll('a')].some((anchor) => {
+      const dest = anchor.getAttribute('href');
+      return (
+        (dest === '$' + action || dest === '${' + action + '}') &&
+        /[\p{L}\p{N}]/u.test(anchor.textContent ?? '')
+      );
+    });
+  const nodes = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+  const visible: string[] = [];
+  while (nodes.nextNode()) visible.push(nodes.currentNode.textContent ?? '');
+  const relative = [...part.querySelectorAll('[href],[src]')].some((node) =>
+    ['href', 'src'].some((name) => {
+      const value = node.getAttribute(name)?.trim();
+      return value !== undefined && !/^(?:https?:\/\/|mailto:|\$)/i.test(value);
+    })
+  );
+  return { direct: Boolean(direct), visible: visible.join(' '), relative };
+}
+
+export function validateTemplateDraft(
+  draft: EmailTemplateDraft,
+  options: DraftOptions
+): DraftValidationResult {
+  const errors: string[] = [];
+  const fields: DraftFieldIssues = { subject: false, html: false, text: false };
+  const fail = (field: keyof DraftFieldIssues, message: string): void => {
+    fields[field] = true;
+    errors.push(message);
+  };
+  const {
+    subjectTemplate: subject,
+    htmlTemplate: html,
+    textTemplate: text,
+  } = draft;
+  const rules = options.fieldRules ?? fallbackRules(options);
+  if (!subject.trim()) fail('subject', 'Subject is required.');
+  if (/[\r\n]/.test(subject)) fail('subject', 'Subject must be a single line.');
+  if ([...subject].length > EMAIL_TEMPLATE_LIMITS.subject)
+    fail('subject', 'Subject is longer than 255 characters.');
+  if (!html.trim()) fail('html', 'HTML body is required.');
+  if (!text.trim()) fail('text', 'Plain-text body is required.');
+  if ([...text].length > EMAIL_TEMPLATE_LIMITS.text)
+    fail('text', 'Plain-text body is longer than 40,000 characters.');
+  const encoder = new TextEncoder();
+  if (encoder.encode(html).length > EMAIL_TEMPLATE_LIMITS.bodyBytes)
+    fail('html', 'HTML exceeds 65,535 UTF-8 bytes.');
+  if (encoder.encode(text).length > EMAIL_TEMPLATE_LIMITS.bodyBytes)
+    fail('text', 'Plain text exceeds 65,535 UTF-8 bytes.');
+
+  const allowed = new Set(options.allowedVariables);
+  if (
+    options.isDynamic &&
+    [...allowed].some(
+      (name) =>
+        RESERVED.test(name) ||
+        ACTIONS.has(name.toLowerCase()) ||
+        ['email', 'recipient_email'].includes(name.toLowerCase())
+    )
+  ) {
+    fail(
+      'subject',
+      'Remove reserved identity variables from this custom template.'
+    );
+  }
+  const labels = { subject: 'Subject', html: 'HTML', text: 'Plain text' };
+  for (const key of ['subject', 'html', 'text'] as const) {
+    const used = extractPlaceholders({ subject, html, text }[key]);
+    for (const name of used) {
+      if (!allowed.has(name))
+        fail(key, labels[key] + ' contains an unknown variable $' + name + '.');
+      else if (
+        key === 'subject'
+          ? !rules.subjectVariables.includes(name)
+          : rules.forbiddenBodyVariables.includes(name)
+      ) {
+        fail(key, labels[key] + ' cannot contain $' + name + '.');
+      }
+    }
+  }
+
+  const scan = scanHtml(html);
+  if (scan.forbiddenTag)
+    fail(
+      'html',
+      'HTML contains a disallowed tag (<' + scan.forbiddenTag + '>).'
+    );
+  if (scan.unknownTag)
+    fail(
+      'html',
+      'HTML contains an unsupported tag (<' + scan.unknownTag + '>).'
+    );
+  if (scan.eventHandler) fail('html', 'HTML contains an inline event handler.');
+  if (scan.badScheme)
+    fail('html', 'HTML links may only use http, https or mailto.');
+  const { direct, visible, relative } = placement(html, rules.directLink);
+  if (options.isDynamic && relative)
+    fail('html', 'Use absolute HTTP(S) links or mailto links in HTML.');
+  if (rules.directLink && !direct)
+    fail(
+      'html',
+      'Use $' +
+        rules.directLink +
+        ' as the entire href of a visible HTML link with a label.'
+    );
+  for (const name of rules.bothBodies) {
+    if (!extractPlaceholders(visible).includes(name))
+      fail('html', 'Include $' + name + ' in visible HTML text.');
+    if (
+      !rules.standaloneText.includes(name) &&
+      !extractPlaceholders(text).includes(name)
+    )
+      fail('text', 'Include $' + name + ' in the plain-text body.');
+  }
+  for (const name of rules.standaloneText) {
+    if (!standalone(text, name))
+      fail(
+        'text',
+        'Put $' + name + ' on its own or between spaces in plain text.'
+      );
+    if (
+      extractPlaceholders(visible).includes(name) &&
+      !standalone(visible, name)
+    ) {
+      fail(
+        'html',
+        'Separate $' + name + ' from other visible HTML text with spaces.'
+      );
+    }
+  }
+  return { valid: errors.length === 0, errors, fields };
+}
+
 export function draftFieldIssues(
   draft: EmailTemplateDraft,
-  options: { allowedVariables: string[] }
+  options: DraftOptions
 ): DraftFieldIssues {
-  const allowed = new Set(options.allowedVariables);
-  const hasUnknown = (text: string): boolean =>
-    extractPlaceholders(text).some((name) => !allowed.has(name));
-  const { subjectTemplate, htmlTemplate, textTemplate } = draft;
-  const html = scanHtml(htmlTemplate);
-
-  return {
-    subject:
-      !subjectTemplate.trim() ||
-      /[\r\n]/.test(subjectTemplate) ||
-      subjectTemplate.length > EMAIL_TEMPLATE_LIMITS.subject ||
-      hasUnknown(subjectTemplate),
-    html:
-      !htmlTemplate.trim() ||
-      htmlTemplate.length > EMAIL_TEMPLATE_LIMITS.html ||
-      hasUnknown(htmlTemplate) ||
-      html.forbiddenTag !== null ||
-      html.unknownTag !== null ||
-      html.eventHandler ||
-      html.badScheme !== null,
-    text:
-      !textTemplate.trim() ||
-      textTemplate.length > EMAIL_TEMPLATE_LIMITS.text ||
-      hasUnknown(textTemplate),
-  };
+  return validateTemplateDraft(draft, options).fields;
 }
 
 /** Split a free-form "a, b c" list into unique variable names (order kept). */

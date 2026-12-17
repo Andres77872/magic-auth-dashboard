@@ -16,6 +16,8 @@ import type {
   EmailTemplatePreview,
 } from '@/types/email-templates.types';
 
+import { ApiError } from '@/utils/error-handler';
+
 const showToast = vi.fn();
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ showToast }) }));
 
@@ -41,6 +43,7 @@ const usePreview = vi.fn(
   }
 );
 vi.mock('@/hooks/useEmailTemplates', () => ({
+  REVISION_ERROR: 'Compare the newer revision.',
   useEmailTemplatePreview: (
     code: string,
     draft: EmailTemplateDraft,
@@ -97,7 +100,12 @@ function openMoreActions(): void {
 describe('EmailTemplateEditor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    previewState.preview = null;
+    previewState.preview = {
+      subject: 'Sample',
+      html: '<p>Example</p>',
+      text: 'Example',
+      sampleVariables: {},
+    };
     previewState.isLoading = false;
     previewState.error = null;
   });
@@ -120,7 +128,7 @@ describe('EmailTemplateEditor', () => {
     expect(usePreview).toHaveBeenLastCalledWith(
       'email_activation',
       expect.objectContaining({ htmlTemplate: ACTIVATION_HTML }),
-      { enabled: true }
+      { enabled: true, revision: 1 }
     );
   });
 
@@ -131,13 +139,13 @@ describe('EmailTemplateEditor', () => {
     });
 
     expect(
-      within(screen.getByRole('alert')).getByText(/Unknown variable/)
+      within(screen.getByRole('alert')).getByText(/unknown variable/i)
     ).toBeInTheDocument();
     expect(screen.getByText(/Preview paused/)).toBeInTheDocument();
     expect(usePreview).toHaveBeenLastCalledWith(
       'email_activation',
       expect.anything(),
-      { enabled: false }
+      { enabled: false, revision: 1 }
     );
     // Guard: an invalid draft must not silently send the saved version instead.
     expect(screen.getByRole('button', { name: /Send test/ })).toBeDisabled();
@@ -167,7 +175,7 @@ describe('EmailTemplateEditor', () => {
     });
   });
 
-  it('shows the backend message when saving fails and keeps the draft', async () => {
+  it('keeps backend details private when saving fails and preserves the draft', async () => {
     const props = setup({
       onSave: vi
         .fn<EmailTemplateEditorProps['onSave']>()
@@ -180,7 +188,7 @@ describe('EmailTemplateEditor', () => {
 
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        'unrecognized HTML tag <x>',
+        'The template could not be saved.',
         'error'
       )
     );
@@ -193,7 +201,7 @@ describe('EmailTemplateEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send test/ }));
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(
-        'Test email sent to r***@example.com.',
+        'Test accepted by the capture service.',
         'success'
       )
     );
@@ -210,6 +218,64 @@ describe('EmailTemplateEditor', () => {
       })
     );
   });
+
+  it.each(['loading', 'error', 'empty'])(
+    'blocks saving and sending while preview is %s',
+    (state) => {
+      previewState.preview = null;
+      previewState.isLoading = state === 'loading';
+      previewState.error = state === 'error' ? 'Rejected draft' : null;
+      const props = setup();
+      fireEvent.change(htmlBody(), {
+        target: { value: ACTIVATION_HTML + '<p>New</p>' },
+      });
+      for (const name of ['Save', 'Send test']) {
+        const action = screen.getByRole('button', { name });
+        expect(action).toBeDisabled();
+        fireEvent.click(action);
+      }
+      expect(props.onSendTest).not.toHaveBeenCalled();
+      expect(props.onSave).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    'unavailable',
+    'capture_unavailable',
+    'blocked',
+    'no_verified_address',
+  ] as const)('blocks tests if eligibility is %s', (testDelivery) => {
+    const props = setup({ template: makeDetail({ testDelivery }) });
+    expect(screen.getByRole('button', { name: 'Send test' })).toBeDisabled();
+    expect(props.onSendTest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, 'INT_7005', 'limit'],
+    [503, 'INT_7003', 'capture'],
+    [409, 'CONFLICT', 'Compare'],
+  ] as const)(
+    'preserves a draft after a %i test error',
+    async (status, code, expected) => {
+      const send = vi
+        .fn()
+        .mockRejectedValue(new ApiError('sensitive', status, code));
+      setup({ onSendTest: send });
+      const changed = ACTIVATION_HTML + '<p>Pending</p>';
+      fireEvent.change(htmlBody(), { target: { value: changed } });
+      fireEvent.click(screen.getByRole('button', { name: 'Send test' }));
+      await waitFor(() =>
+        expect(showToast).toHaveBeenCalledWith(
+          expect.stringContaining(expected),
+          'error'
+        )
+      );
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(htmlBody()).toHaveValue(changed);
+      if (status === 409)
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    }
+  );
 
   it('inserts a variable at the caret of the body being edited', () => {
     setup();

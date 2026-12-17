@@ -40,9 +40,9 @@ interface EmailTemplatePreviewProps {
   /** Which body to show — follows the editor's body switch. */
   mode?: EmailPreviewMode;
   isLoading?: boolean;
-  /** Non-fatal render error; shown as a banner while the last render stays visible. */
+  /** Rendering the current draft failed. */
   error?: string | null;
-  /** The draft is invalid: the last render is out of date and is not refreshed. */
+  /** The current draft is invalid. */
   paused?: boolean;
   className?: string;
 }
@@ -162,7 +162,11 @@ export function EmailTemplatePreview({
               title="Email preview"
               // Empty sandbox: no scripts, no same-origin — the XSS boundary.
               sandbox=""
-              srcDoc={html}
+              // The sandbox alone allows remote images. Prevent background requests during preview.
+              srcDoc={
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">" +
+                html
+              }
               referrerPolicy="no-referrer"
               // Drives the template's prefers-color-scheme media query.
               style={{
