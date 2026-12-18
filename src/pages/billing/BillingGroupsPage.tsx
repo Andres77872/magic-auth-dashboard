@@ -41,6 +41,7 @@ function capabilityCount(group: BillingGroup): number {
     group.portal_enabled,
     group.provisioning_enabled,
     group.webhooks_enabled,
+    group.sync_enabled,
   ].filter(Boolean).length;
 }
 
@@ -90,9 +91,9 @@ const COLUMNS: DataViewColumn<BillingGroup>[] = [
     render: (_value, group) => (
       <span
         className="tabular-nums text-muted-foreground"
-        title="Checkout, portal, provisioning and webhooks"
+        title="Checkout, portal, provisioning, webhooks and subscription sync"
       >
-        {capabilityCount(group)} of 4 on
+        {capabilityCount(group)} of 5 on
       </span>
     ),
   },

@@ -8,6 +8,7 @@ import {
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BillingGroupDetailsPage } from '../BillingGroupDetailsPage';
+import { ApiError } from '@/utils/error-handler';
 import type { BillingGroupDetails } from '@/types/billing.types';
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +20,7 @@ const billingService = vi.hoisted(() => ({
   getGroup: vi.fn(),
   deleteGroup: vi.fn(),
   updateCatalogItem: vi.fn(),
+  updateCapabilities: vi.fn(),
 }));
 
 vi.mock('@/services/billing.service', () => ({ billingService }));
@@ -42,6 +44,7 @@ const details: BillingGroupDetails = {
     portal_enabled: false,
     provisioning_enabled: false,
     webhooks_enabled: false,
+    sync_enabled: false,
     credential_status: 'absent',
     has_secret_key: false,
     has_webhook_secret: false,
@@ -79,10 +82,60 @@ const details: BillingGroupDetails = {
     ready: false,
     status: 'not_ready',
     missing: ['billing_group_credentials_active', 'stripe_secret_key'],
-    capabilities: {},
+    capabilities: {
+      checkout: false,
+      portal: false,
+      provisioning: false,
+      webhooks: false,
+      sync: false,
+    },
     webhook_endpoint_path: '/billing/stripe/webhook/BG1',
   },
 };
+
+/**
+ * Connected group whose only gaps are checkout/portal prerequisites, which do
+ * not block sync. `sync` sets the group's sync flag.
+ */
+function connected(
+  sync: boolean,
+  missing = ['BILLING_RETURN_URL_ALLOWLIST', 'active_catalog_price']
+): BillingGroupDetails {
+  return {
+    ...details,
+    group: {
+      ...details.group,
+      credential_status: 'active',
+      has_secret_key: true,
+      sync_enabled: sync,
+    },
+    credentials: {
+      credential_status: 'active',
+      has_secret_key: true,
+      has_webhook_secret: false,
+    },
+    readiness: {
+      ready: missing.length === 0,
+      status: missing.length === 0 ? 'ready' : 'not_ready',
+      missing,
+      capabilities: {
+        checkout: false,
+        portal: false,
+        provisioning: false,
+        webhooks: false,
+        sync,
+      },
+      webhook_endpoint_path: '/billing/stripe/webhook/BG1',
+    },
+  };
+}
+
+/** The capability row (label, description or blocker, switch) of `name`. */
+function capabilityRow(name: string): HTMLElement {
+  const row = screen.getByRole('switch', { name }).closest('li');
+  if (!row) throw new Error(`No capability row for ${name}`);
+  return row;
+}
 
 function renderAt(path: string): void {
   render(
@@ -118,6 +171,116 @@ describe('BillingGroupDetailsPage', () => {
     ).toBeGreaterThan(0);
     // Checkout can't be switched on while prerequisites are missing.
     expect(screen.getByRole('switch', { name: 'Checkout' })).toBeDisabled();
+    // Nor can sync: it needs connected credentials too.
+    expect(
+      screen.getByRole('switch', { name: 'Subscription sync' })
+    ).toBeDisabled();
+  });
+
+  it('turns subscription sync on and off, sending only that flag', async () => {
+    billingService.getGroup.mockResolvedValue(connected(false));
+    billingService.updateCapabilities.mockResolvedValue({
+      ...connected(true).group,
+    });
+    renderAt('/billing/BG1');
+
+    await screen.findByRole('heading', { name: 'Acme billing' });
+    const sync = screen.getByRole('switch', { name: 'Subscription sync' });
+    expect(sync).not.toBeChecked();
+    expect(sync).toBeEnabled();
+    expect(
+      within(capabilityRow('Subscription sync')).getByText(
+        /re-reads this group's subscriptions from Stripe/
+      )
+    ).toBeInTheDocument();
+    // The allowlist only blocks checkout and the portal.
+    expect(screen.getByRole('switch', { name: 'Checkout' })).toBeDisabled();
+    expect(
+      within(capabilityRow('Checkout')).getByText(
+        /Blocked: The server's return URL allowlist is empty/
+      )
+    ).toBeInTheDocument();
+
+    billingService.getGroup.mockResolvedValue(connected(true));
+    fireEvent.click(sync);
+
+    await waitFor(() =>
+      expect(billingService.updateCapabilities).toHaveBeenCalledWith('BG1', {
+        sync_enabled: true,
+      })
+    );
+    expect(mocks.showToast).toHaveBeenCalledWith(
+      'Subscription sync turned on',
+      'success'
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: 'Subscription sync' })
+      ).toBeChecked()
+    );
+
+    billingService.updateCapabilities.mockResolvedValue({
+      ...connected(false).group,
+    });
+    billingService.getGroup.mockResolvedValue(connected(false));
+    fireEvent.click(screen.getByRole('switch', { name: 'Subscription sync' }));
+
+    await waitFor(() =>
+      expect(billingService.updateCapabilities).toHaveBeenLastCalledWith(
+        'BG1',
+        { sync_enabled: false }
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: 'Subscription sync' })
+      ).not.toBeChecked()
+    );
+    expect(billingService.updateCapabilities).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows what is missing when the server refuses to turn sync on', async () => {
+    billingService.getGroup.mockResolvedValue(connected(false, []));
+    billingService.updateCapabilities.mockRejectedValue(
+      new ApiError(
+        'Cannot enable billing sync; prerequisites are missing',
+        400,
+        'VAL_3001'
+      )
+    );
+    renderAt('/billing/BG1');
+
+    await screen.findByRole('heading', { name: 'Acme billing' });
+    expect(
+      screen.getByText('Everything needed to take payments is in place.')
+    ).toBeInTheDocument();
+
+    // Billing was turned off on the server after the page loaded.
+    billingService.getGroup.mockResolvedValue(
+      connected(false, ['BILLING_ENABLED'])
+    );
+    fireEvent.click(screen.getByRole('switch', { name: 'Subscription sync' }));
+
+    await waitFor(() =>
+      expect(mocks.showToast).toHaveBeenCalledWith(
+        'Cannot enable billing sync; prerequisites are missing',
+        'error'
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: 'Subscription sync' })
+      ).toBeDisabled()
+    );
+    expect(
+      within(capabilityRow('Subscription sync')).getByText(
+        'Blocked: Billing is turned off on the server (BILLING_ENABLED)'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'Subscription sync' })
+    ).not.toBeChecked();
+    expect(billingService.getGroup).toHaveBeenCalledTimes(2);
   });
 
   it('hides the credentials tab from admins and falls back to overview', async () => {

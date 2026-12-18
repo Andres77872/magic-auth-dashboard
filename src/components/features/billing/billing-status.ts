@@ -68,21 +68,14 @@ export const ITEM_TYPE_LABEL: Record<string, string> = {
   credit_package: 'Credit package',
 };
 
-/** Readiness codes from `_capability_missing_reasons` (admin_billing.py). */
+/**
+ * Readiness codes from `_capability_missing_reasons` (admin_billing.py): the
+ * two server settings, then the group's own prerequisites.
+ */
 const READINESS_LABEL: Record<string, string> = {
   BILLING_ENABLED: 'Billing is turned off on the server (BILLING_ENABLED)',
-  STRIPE_BILLING_ENABLED:
-    'Stripe billing is turned off on the server (STRIPE_BILLING_ENABLED)',
-  BILLING_CHECKOUT_ENABLED:
-    'Checkout is turned off on the server (BILLING_CHECKOUT_ENABLED)',
-  STRIPE_CHECKOUT_ENABLED:
-    'Stripe Checkout is turned off on the server (STRIPE_CHECKOUT_ENABLED)',
-  BILLING_PORTAL_ENABLED:
-    'The customer portal is turned off on the server (BILLING_PORTAL_ENABLED)',
-  STRIPE_PORTAL_ENABLED:
-    'The Stripe portal is turned off on the server (STRIPE_PORTAL_ENABLED)',
-  STRIPE_WEBHOOKS_ENABLED:
-    'Stripe webhooks are turned off on the server (STRIPE_WEBHOOKS_ENABLED)',
+  BILLING_RETURN_URL_ALLOWLIST:
+    "The server's return URL allowlist is empty; checkout and the portal need it (BILLING_RETURN_URL_ALLOWLIST)",
   billing_group_active: 'The group must be active',
   billing_group_credentials_active: 'Stripe credentials must be connected',
   stripe_secret_key: 'A Stripe secret key is required',
@@ -97,7 +90,6 @@ export function readinessLabel(code: string): string {
 
 const COMMON_PREREQUISITES = [
   'BILLING_ENABLED',
-  'STRIPE_BILLING_ENABLED',
   'billing_group_active',
   'billing_group_credentials_active',
 ];
@@ -106,25 +98,23 @@ const COMMON_PREREQUISITES = [
 export const CAPABILITY_PREREQUISITES: Record<BillingCapability, string[]> = {
   checkout: [
     ...COMMON_PREREQUISITES,
-    'BILLING_CHECKOUT_ENABLED',
-    'STRIPE_CHECKOUT_ENABLED',
+    'BILLING_RETURN_URL_ALLOWLIST',
     'stripe_secret_key',
     'active_catalog_price',
   ],
   portal: [
     ...COMMON_PREREQUISITES,
-    'BILLING_PORTAL_ENABLED',
-    'STRIPE_PORTAL_ENABLED',
+    'BILLING_RETURN_URL_ALLOWLIST',
     'stripe_secret_key',
     'stripe_portal_configuration_id',
   ],
   webhooks: [
     ...COMMON_PREREQUISITES,
-    'STRIPE_WEBHOOKS_ENABLED',
     'stripe_secret_key',
     'stripe_webhook_secret',
   ],
   provisioning: COMMON_PREREQUISITES,
+  sync: COMMON_PREREQUISITES,
 };
 
 /** Missing prerequisites (from readiness) that block turning `capability` on. */

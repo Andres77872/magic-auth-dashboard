@@ -1,6 +1,9 @@
 /**
  * BillingHealthSection — curated health view for the `billing` subsystem tree,
- * surfacing Stripe readiness gaps (missing config / critical mismatches) loudly.
+ * surfacing Stripe readiness gaps (missing config / critical mismatches) and
+ * retired env switches the server still has set (`readiness.ignored_flags`)
+ * loudly. `BILLING_ENABLED` is the only server-wide switch; checkout, portal,
+ * provisioning, webhooks and sync are capabilities of each billing group.
  */
 
 import React from 'react';
@@ -34,6 +37,10 @@ export function BillingHealthSection({
   const stripeMissing = stripe?.missing;
   const stripeCritical = stripe?.critical_mismatches;
   const degraded = readiness?.degraded;
+  const ignoredFlags = readiness?.ignored_flags;
+  // Both report the one server-wide switch, `{billing}` (BILLING_ENABLED).
+  const serverSwitch =
+    asRecord(readiness?.feature_flags) ?? asRecord(stripe?.capabilities);
 
   const hasStripeIssues =
     (Array.isArray(stripeMissing) && stripeMissing.length > 0) ||
@@ -100,19 +107,29 @@ export function BillingHealthSection({
         </div>
       )}
 
-      {stripe?.capabilities ? (
-        <div className="space-y-1">
-          <span className="text-xs text-muted-foreground">
-            Stripe capabilities
-          </span>
-          <FeatureFlagChips flags={asRecord(stripe.capabilities)} />
+      {Array.isArray(ignoredFlags) && ignoredFlags.length > 0 && (
+        <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-warning">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Retired billing switches are still set
+          </div>
+          <p className="m-0 text-xs text-muted-foreground">
+            The server ignores these environment variables: BILLING_ENABLED is
+            the only global switch, and each capability is turned on per billing
+            group. Remove them from the server&apos;s environment.
+          </p>
+          <ChipList items={ignoredFlags} tone="warning" />
         </div>
-      ) : null}
+      )}
 
-      {readiness?.feature_flags ? (
+      {serverSwitch ? (
         <div className="space-y-1">
-          <span className="text-xs text-muted-foreground">Feature flags</span>
-          <FeatureFlagChips flags={asRecord(readiness.feature_flags)} />
+          <span className="text-xs text-muted-foreground">Server switch</span>
+          <FeatureFlagChips flags={serverSwitch} />
+          <p className="m-0 text-xs text-muted-foreground">
+            Checkout, portal, provisioning, webhooks and sync are turned on per
+            billing group.
+          </p>
         </div>
       ) : null}
 

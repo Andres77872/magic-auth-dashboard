@@ -79,6 +79,24 @@ export interface PatreonStatusGroup {
   details: Record<string, unknown>;
 }
 
+export interface PatreonReconciliation {
+  status: string;
+  lastCompleteAt: string | null;
+  lastCompleteAgeSeconds?: number;
+  lastAttemptAt: string | null;
+  completeCampaigns?: number;
+  configuredCampaigns?: number;
+  completePages?: number;
+  completeDurationMs?: number;
+  todayUtc: {
+    resolutionFailures?: number;
+    publicationFailures?: number;
+    incompleteReads?: number;
+    lateDiscards?: number;
+    lostClaims?: number;
+  };
+}
+
 export interface RawPatreonAdminStatusResponse {
   success?: boolean;
   status?: string;
@@ -91,6 +109,7 @@ export interface RawPatreonAdminStatusResponse {
   proof_delivery?: RawPatreonStatusGroup;
   s2s?: RawPatreonStatusGroup;
   worker?: RawPatreonStatusGroup;
+  reconciliation?: RawPatreonStatusGroup;
   sync_queue?: RawPatreonStatusGroup;
   database_clock?: RawPatreonStatusGroup;
   metrics?: Record<string, unknown>;
@@ -108,6 +127,7 @@ export interface PatreonAdminStatus {
   proofDelivery: PatreonStatusGroup;
   s2s: PatreonStatusGroup;
   worker: PatreonStatusGroup;
+  reconciliation?: PatreonReconciliation;
   syncQueue: PatreonStatusGroup;
   databaseClock: PatreonStatusGroup;
   metrics: Record<string, unknown>;

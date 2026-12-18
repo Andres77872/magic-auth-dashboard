@@ -26,6 +26,8 @@ export interface BillingGroup {
   portal_enabled: boolean;
   provisioning_enabled: boolean;
   webhooks_enabled: boolean;
+  /** The billing sync worker runs this group's jobs; while off they wait queued. */
+  sync_enabled: boolean;
   credential_status: CredentialStatus;
   has_secret_key: boolean;
   has_webhook_secret: boolean;
@@ -107,8 +109,10 @@ export interface BillingCredentialsStatus {
 export interface BillingGroupReadiness {
   ready: boolean;
   status: string;
+  /** Unmet prerequisites of checkout, portal and webhooks (server settings and group state). */
   missing: string[];
-  capabilities: Record<string, boolean>;
+  /** The group's five capability flags. */
+  capabilities: Record<BillingCapability, boolean>;
   webhook_endpoint_path?: string | null;
 }
 
@@ -132,11 +136,13 @@ export interface StripeCredentialsRequest {
   stripe_account_label?: string;
 }
 
+/** Omitted flags keep their value; turning one on is refused (400) while a prerequisite is missing. */
 export interface BillingCapabilitiesUpdateRequest {
   checkout_enabled?: boolean;
   portal_enabled?: boolean;
   provisioning_enabled?: boolean;
   webhooks_enabled?: boolean;
+  sync_enabled?: boolean;
 }
 
 export interface CatalogItemCreateRequest {
@@ -237,11 +243,13 @@ export interface BillingGroupDetails {
   readiness: BillingGroupReadiness | null;
 }
 
+/** Per-group capability flags; `BILLING_ENABLED` is the only server-wide billing switch. */
 export type BillingCapability =
   | 'checkout'
   | 'portal'
   | 'provisioning'
-  | 'webhooks';
+  | 'webhooks'
+  | 'sync';
 
 // --- response envelopes (extend BaseResponse; fields are top-level per api.auth) ----------
 export interface ListBillingGroupsResponse extends BaseResponse {

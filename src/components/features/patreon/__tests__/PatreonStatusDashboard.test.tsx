@@ -80,6 +80,77 @@ describe('PatreonStatusDashboard', () => {
     expect(screen.getByText(/1 tier-map miss in 24h/i)).toBeInTheDocument();
   });
 
+  it('separates a current worker heartbeat from the age and results of the last complete sweep', () => {
+    renderDashboard(
+      makeStatus({
+        status: 'degraded',
+        reconciliation: {
+          status: 'stale',
+          lastCompleteAt: '2026-06-17T10:00:00Z',
+          lastCompleteAgeSeconds: 7200,
+          lastAttemptAt: '2026-06-18T11:59:00Z',
+          completeCampaigns: 2,
+          configuredCampaigns: 2,
+          completeDurationMs: 420,
+          completePages: 14,
+          todayUtc: {
+            incompleteReads: 8,
+            resolutionFailures: 4,
+            publicationFailures: 0,
+            lateDiscards: 1,
+            lostClaims: 3,
+          },
+        },
+        snapshots: {
+          status: 'degraded',
+          details: { divergent_count: 7, linked_without_projection_count: 2 },
+        },
+        syncQueue: {
+          status: 'degraded',
+          details: {
+            expired_leases: 1,
+            exhausted_jobs: 0,
+            oldest_ready_age_seconds: 60,
+          },
+        },
+      })
+    );
+    expect(
+      screen.getByText(/last complete sweep is overdue/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/links and stored levels disagree/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/expired leases or exhausted retries/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no recent heartbeat/i)).not.toBeInTheDocument();
+    expect(screen.getByText('2 / 2')).toBeInTheDocument();
+    expect(screen.getByText('420 ms · 14 pages')).toBeInTheDocument();
+    expect(screen.getByText('Conflicting levels')).toBeInTheDocument();
+    expect(screen.getByText('Oldest ready job')).toBeInTheDocument();
+    expect(screen.getByText('Since midnight UTC')).toBeInTheDocument();
+    expect(
+      screen.getByText('Resolution failures').nextElementSibling
+    ).toHaveTextContent('4');
+  });
+
+  it('labels local receiver health separately from an unverified registration', () => {
+    renderDashboard(
+      makeStatus({
+        webhooks: {
+          status: 'healthy',
+          enabled: true,
+          details: { webhook_id_configured: false },
+        },
+      })
+    );
+    expect(screen.getByText('Webhook receiver')).toBeInTheDocument();
+    expect(
+      screen.getByText(/remote registration unverified/i)
+    ).toBeInTheDocument();
+  });
+
   it('shows an error state with retry when status cannot be loaded', () => {
     const { onRetry } = renderDashboard(null as never, {
       error: 'Access denied',

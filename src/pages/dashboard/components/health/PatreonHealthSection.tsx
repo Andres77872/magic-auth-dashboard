@@ -41,6 +41,11 @@ export function PatreonHealthSection({
   const snapshots = asRecord(data.snapshots);
   const proofDelivery = asRecord(data.proof_delivery);
   const worker = asRecord(data.worker);
+  const sweep = asRecord(data.reconciliation);
+  const sweepAge = asNumber(sweep?.last_complete_age_seconds);
+  const readyAge = asNumber(
+    asRecord(data.sync_queue)?.oldest_ready_age_seconds
+  );
   const syncQueue = asRecord(data.sync_queue);
 
   const signatureFailures = asNumber(webhooks?.signature_failure_count);
@@ -105,6 +110,29 @@ export function PatreonHealthSection({
           tone={countTone(proofFailed)}
         />
       </div>
+
+      {sweep && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&_.truncate]:whitespace-normal">
+          <MetricTile
+            label="Full sweep age"
+            value={sweepAge === undefined ? '—' : formatDuration(sweepAge)}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            tone={statusTone(asString(sweep.status))}
+          />
+          <MetricTile
+            label="Oldest ready job"
+            value={readyAge === undefined ? '—' : formatDuration(readyAge)}
+            icon={<Activity className="h-3.5 w-3.5" />}
+            tone={statusTone(asString(syncQueue?.status))}
+          />
+          <MetricTile
+            label="Conflicting levels"
+            value={asNumber(snapshots?.divergent_count) ?? '—'}
+            icon={<Database className="h-3.5 w-3.5" />}
+            tone={countTone(asNumber(snapshots?.divergent_count))}
+          />
+        </div>
+      )}
 
       {readiness?.feature_flags ? (
         <FeatureFlagChips flags={asRecord(readiness.feature_flags)} />

@@ -253,12 +253,23 @@ export function isBindingConflict(err: unknown): boolean {
 }
 
 /**
+ * Provider types api.auth catalogues as link-only: they have their own link flow and
+ * no sign-in adapter by design (admin_oauth.py `list_providers`), so a missing adapter
+ * is expected for them.
+ */
+const LINK_ONLY_PROVIDER_TYPES: ReadonlySet<string> = new Set(['patreon']);
+
+/**
  * A provider catalog row is in an ERROR state when it is enabled but the running
  * backend registered no adapter for it — the drift the backend's start-up assertion
- * guards against, surfaced before the first login fails.
+ * guards against, surfaced before the first login fails. Link-only types never drift.
  */
 export function isCatalogDrift(entry: OAuthProviderCatalogEntry): boolean {
-  return entry.status === 'enabled' && !entry.adapter_registered;
+  return (
+    entry.status === 'enabled' &&
+    !entry.adapter_registered &&
+    !LINK_ONLY_PROVIDER_TYPES.has(entry.provider_type)
+  );
 }
 
 // --- connection keys ------------------------------------------------------------------------

@@ -60,6 +60,22 @@ describe('patreonService', () => {
       proof_delivery: { status: 'healthy', failed_24h: 0 },
       s2s: { status: 'ready', enabled: true, ready: true },
       worker: { status: 'disabled', sync_enabled: false },
+      reconciliation: {
+        status: 'stale',
+        last_complete_at: '2026-07-18T10:00:00',
+        last_attempt_at: 'invalid',
+        last_complete_age_seconds: 2400,
+        complete_campaigns: 2,
+        configured_campaigns: 2,
+        complete_duration_ms: 42,
+        complete_pages: 10,
+        today_utc: {
+          resolution_failures: 1,
+          publication_failures: -3,
+          late_discards: 0,
+          lost_claims: '2',
+        },
+      },
       sync_queue: { status: 'healthy', pending_jobs: 2, retry_jobs: 1 },
       metrics: {
         patreon_stale_snapshot_count: 3,
@@ -79,7 +95,28 @@ describe('patreonService', () => {
     expect(result.creatorToken.configured).toBe(true);
     expect(result.creatorToken.details.expires_at).toBe('2026-07-18T12:00:00Z');
     expect(result.syncQueue.details.pending_jobs).toBe(2);
+    expect(result.reconciliation).toMatchObject({
+      status: 'stale',
+      lastCompleteAt: '2026-07-18T10:00:00Z',
+      lastAttemptAt: null,
+      lastCompleteAgeSeconds: 2400,
+      completeCampaigns: 2,
+      configuredCampaigns: 2,
+      completeDurationMs: 42,
+      completePages: 10,
+      todayUtc: { resolutionFailures: 1, lateDiscards: 0 },
+    });
+    expect(result.reconciliation?.todayUtc.lostClaims).toBeUndefined();
+    expect(result.reconciliation?.todayUtc.publicationFailures).toBeUndefined();
     expect(result.metrics.patreon_stale_snapshot_count).toBe(3);
+  });
+
+  it('does not invent a full sweep for older status responses', async () => {
+    mockApi.get.mockResolvedValue({
+      success: true,
+      worker: { status: 'healthy' },
+    });
+    expect((await patreonService.getStatus()).reconciliation).toBeUndefined();
   });
 
   it('getEntitlements() maps rows + pagination and cleans params', async () => {

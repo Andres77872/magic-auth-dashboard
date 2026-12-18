@@ -12,6 +12,7 @@ import type { PaginationResponse } from '@/types/api.types';
 import {
   normalizePatreonTimestamp,
   type PatreonAdminStatus,
+  type PatreonReconciliation,
   type PatreonEntitlement,
   type PatreonEntitlementDetail,
   type PatreonEntitlementList,
@@ -247,6 +248,41 @@ function mapGroup(raw?: RawPatreonStatusGroup): PatreonStatusGroup {
   };
 }
 
+function mapReconciliation(
+  raw?: RawPatreonStatusGroup
+): PatreonReconciliation | undefined {
+  if (!raw) return undefined;
+  const today = objectValue(raw.today_utc);
+  function counter(value: unknown): number | undefined {
+    return typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+      ? value
+      : undefined;
+  }
+  function date(value: unknown): string | null {
+    const iso = timestamp(value);
+    return iso && Number.isFinite(Date.parse(iso)) ? iso : null;
+  }
+  return {
+    status: typeof raw.status === 'string' ? raw.status : 'unknown',
+    lastCompleteAt: date(raw.last_complete_at),
+    lastCompleteAgeSeconds: counter(raw.last_complete_age_seconds),
+    lastAttemptAt: date(raw.last_attempt_at),
+    completeCampaigns: counter(raw.complete_campaigns),
+    configuredCampaigns: counter(raw.configured_campaigns),
+    completePages: counter(raw.complete_pages),
+    completeDurationMs: counter(raw.complete_duration_ms),
+    todayUtc: {
+      resolutionFailures: counter(today.resolution_failures),
+      publicationFailures: counter(today.publication_failures),
+      incompleteReads: counter(today.incomplete_reads),
+      lateDiscards: counter(today.late_discards),
+      lostClaims: counter(today.lost_claims),
+    },
+  };
+}
+
 class PatreonService {
   async getStatus(): Promise<PatreonAdminStatus> {
     const res = await apiClient.get<RawPatreonAdminStatusResponse>(
@@ -265,6 +301,7 @@ class PatreonService {
       proofDelivery: mapGroup(data.proof_delivery),
       s2s: mapGroup(data.s2s),
       worker: mapGroup(data.worker),
+      reconciliation: mapReconciliation(data.reconciliation),
       syncQueue: mapGroup(data.sync_queue),
       databaseClock: mapGroup(data.database_clock),
       metrics: objectValue(data.metrics),

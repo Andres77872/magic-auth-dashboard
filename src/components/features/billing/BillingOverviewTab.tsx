@@ -34,7 +34,8 @@ interface CapabilityInfo {
     | 'checkout_enabled'
     | 'portal_enabled'
     | 'provisioning_enabled'
-    | 'webhooks_enabled';
+    | 'webhooks_enabled'
+    | 'sync_enabled';
 }
 
 const CAPABILITIES: CapabilityInfo[] = [
@@ -61,6 +62,13 @@ const CAPABILITIES: CapabilityInfo[] = [
     label: 'Webhooks',
     description: 'Stripe events for this account are accepted and applied.',
     field: 'webhooks_enabled',
+  },
+  {
+    id: 'sync',
+    label: 'Subscription sync',
+    description:
+      "The billing sync worker re-reads this group's subscriptions from Stripe and repairs events a webhook could not apply. While it is off, queued jobs wait.",
+    field: 'sync_enabled',
   },
 ];
 

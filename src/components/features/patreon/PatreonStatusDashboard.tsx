@@ -123,7 +123,37 @@ function attentionItems(data: PatreonAdminStatus): AttentionItem[] {
       key: 'worker',
       severity: 'destructive',
       message:
-        'The sync worker has no recent heartbeat: queued resyncs and scheduled sweeps are not running.',
+        'The sync worker has no recent heartbeat. Check the process and the oldest ready job.',
+    });
+  }
+  const sweep = data.reconciliation;
+  if (readiness.featureFlags.sync && sweep && sweep.status !== 'healthy') {
+    items.push({
+      key: 'sweep',
+      severity: 'warning',
+      message:
+        sweep.status === 'stale'
+          ? 'The last complete sweep is overdue. Review provider errors and queue age.'
+          : 'A complete sweep has yet to be verified. Check campaign coverage and worker logs.',
+    });
+  }
+  if (
+    num(snapshots, 'divergent_count') ||
+    num(snapshots, 'linked_without_projection_count')
+  ) {
+    items.push({
+      key: 'projections',
+      severity: 'destructive',
+      message:
+        'Some links and stored levels disagree. Review the read-only repair report before resyncing.',
+    });
+  }
+  if (num(syncQueue, 'expired_leases') || num(syncQueue, 'exhausted_jobs')) {
+    items.push({
+      key: 'leases',
+      severity: 'warning',
+      message:
+        'Some jobs have expired leases or exhausted retries. Check worker recovery.',
     });
   }
   const failedJobs = num(syncQueue, 'failed_jobs');
@@ -139,7 +169,7 @@ function attentionItems(data: PatreonAdminStatus): AttentionItem[] {
     items.push({
       key: 'stale',
       severity: 'warning',
-      message: `${count(stale)} linked ${stale === 1 ? 'entitlement is' : 'entitlements are'} stale (not refreshed from Patreon in time). Paid access is served as stale until a sync succeeds.`,
+      message: `${count(stale)} linked ${stale === 1 ? 'entitlement is' : 'entitlements are'} stale. Historical tiers cannot confirm paid access.`,
     });
   }
   const misses = num(tierMap, 'misses_24h');
@@ -154,7 +184,11 @@ function attentionItems(data: PatreonAdminStatus): AttentionItem[] {
     items.push({
       key: 'webhooks',
       severity: 'warning',
-      message: `Webhook signature failures crossed the alert threshold (${count(num(webhooks, 'signature_failure_count'))} in the window). Check PATREON_WEBHOOK_SECRET against Patreon.`,
+      message:
+        num(webhooks, 'unfinished_deliveries') ||
+        num(webhooks, 'retrying_deliveries')
+          ? 'Some webhook deliveries are unfinished. Check the queue and retry delivery.'
+          : `Webhook signature failures crossed the alert threshold (${count(num(webhooks, 'signature_failure_count'))} in the window). Check PATREON_WEBHOOK_SECRET against Patreon.`,
     });
   }
   const failedProofs = num(proofDelivery, 'failed_24h');
@@ -188,10 +222,12 @@ function SummaryCard({
   const sentence = data.readiness.checkFailed
     ? 'The Patreon configuration could not be read.'
     : data.readiness.disabled
-      ? 'The integration is off. Nothing is linked, synced or served.'
+      ? 'The integration is off. Existing links are preserved.'
       : items.length
         ? `${items.length} ${items.length === 1 ? 'thing needs' : 'things need'} attention.`
-        : 'Everything that is enabled is working.';
+        : data.status === 'healthy'
+          ? 'Everything that is enabled is working.'
+          : 'Review the component checks below.';
 
   return (
     <Card>
@@ -229,13 +265,14 @@ function SummaryCard({
                   }
                   aria-hidden="true"
                 />
-                <span>{item.message}</span>
+                <span className="min-w-0 wrap-anywhere">{item.message}</span>
               </li>
             ))}
           </ul>
         </CardContent>
       )}
       {items.length === 0 &&
+        data.status === 'healthy' &&
         !data.readiness.disabled &&
         !data.readiness.checkFailed && (
           <CardContent className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -256,7 +293,7 @@ function KeyNumbers({ data }: { data: PatreonAdminStatus }): React.JSX.Element {
   const heartbeatAge = num(worker, 'latest_heartbeat_age_seconds');
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&_.truncate]:whitespace-normal">
       <MetricTile
         label="Linked users"
         value={count(num(snapshots, 'linked_count'))}
@@ -309,6 +346,88 @@ function KeyNumbers({ data }: { data: PatreonAdminStatus }): React.JSX.Element {
         }
       />
     </div>
+  );
+}
+
+function ReconciliationCard({
+  data,
+}: {
+  data: PatreonAdminStatus;
+}): React.JSX.Element | null {
+  const { reconciliation: sweep, syncQueue, snapshots } = data;
+  if (!sweep) return null;
+  const age = sweep.lastCompleteAgeSeconds;
+  const waiting = num(syncQueue, 'oldest_ready_age_seconds');
+  const today = sweep.todayUtc;
+  const signals: Array<[string, number | undefined]> = [
+    ['Incomplete reads', today.incompleteReads],
+    ['Resolution failures', today.resolutionFailures],
+    ['Publication failures', today.publicationFailures],
+    ['Late results discarded', today.lateDiscards],
+    ['Lost leases', today.lostClaims],
+  ];
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle className="text-base">Campaign reconciliation</CardTitle>
+          <StatusBadge status={sweep.status} />
+        </div>
+        <CardDescription>
+          Last full sweep <Timestamp value={sweep.lastCompleteAt} /> · Last
+          attempt <Timestamp value={sweep.lastAttemptAt} />
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 [&_.truncate]:whitespace-normal">
+          <MetricTile
+            label="Full sweep age"
+            value={age === undefined ? '—' : formatDuration(age)}
+            hint={
+              sweep.completeDurationMs === undefined
+                ? undefined
+                : `${count(sweep.completeDurationMs)} ms · ${count(sweep.completePages)} ${sweep.completePages === 1 ? 'page' : 'pages'}`
+            }
+            icon={<Clock className="h-3.5 w-3.5" />}
+            tone={sweep.status === 'stale' ? 'warning' : 'muted'}
+          />
+          <MetricTile
+            label="Campaigns covered"
+            value={`${count(sweep.completeCampaigns)} / ${count(sweep.configuredCampaigns)}`}
+            icon={<ListChecks className="h-3.5 w-3.5" />}
+            hint={`${count(num(snapshots, 'pending_count'))} levels pending`}
+          />
+          <MetricTile
+            label="Oldest ready job"
+            value={waiting === undefined ? '—' : formatDuration(waiting)}
+            icon={<Timer className="h-3.5 w-3.5" />}
+            hint={`${count(num(syncQueue, 'expired_leases'))} expired leases · ${count(num(syncQueue, 'exhausted_jobs'))} exhausted`}
+          />
+          <MetricTile
+            label="Conflicting levels"
+            value={count(num(snapshots, 'divergent_count'))}
+            icon={<Database className="h-3.5 w-3.5" />}
+            hint={`${count(num(snapshots, 'linked_without_projection_count'))} missing levels`}
+            tone={num(snapshots, 'divergent_count') ? 'destructive' : 'muted'}
+          />
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-xs font-medium text-muted-foreground">
+            Since midnight UTC
+          </h3>
+          <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            {signals.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="text-sm font-medium tabular-nums">
+                  {count(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -450,11 +569,11 @@ function componentRows(data: PatreonAdminStatus): ComponentRow[] {
     },
     {
       key: 'webhooks',
-      label: 'Webhooks',
+      label: 'Webhook receiver',
       icon: <Radio />,
       group: webhooks,
       detail: webhooks.enabled
-        ? `${count(num(webhooks, 'signature_failure_count'))} signature failures · ${count(num(webhooks, 'retrying_deliveries'))} failed deliveries`
+        ? `${count(num(webhooks, 'signature_failure_count'))} signature failures · ${count(num(webhooks, 'retrying_deliveries'))} failed deliveries${webhooks.details.webhook_id_configured === false ? ' · Remote registration unverified' : ''}`
         : 'Off',
     },
     {
@@ -537,7 +656,10 @@ function ComponentHealthCard({
       <CardContent className="p-0">
         <ul className="divide-y divide-border">
           {componentRows(data).map((row) => (
-            <li key={row.key} className="flex items-center gap-3 px-6 py-3">
+            <li
+              key={row.key}
+              className="flex items-center gap-3 px-4 py-3 sm:px-6"
+            >
               <span
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground [&_svg]:h-4 [&_svg]:w-4"
                 aria-hidden="true"
@@ -548,7 +670,7 @@ function ComponentHealthCard({
                 <p className="text-sm font-medium text-foreground">
                   {row.label}
                 </p>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="wrap-anywhere text-xs text-muted-foreground">
                   {row.detail}
                 </p>
               </div>
@@ -585,7 +707,7 @@ export function PatreonStatusDashboard({
             <Skeleton key={index} className="h-20 rounded-lg" />
           ))}
         </div>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
           <Skeleton className="h-80 rounded-lg" />
           <Skeleton className="h-80 rounded-lg" />
         </div>
@@ -617,7 +739,8 @@ export function PatreonStatusDashboard({
     <div className="space-y-4">
       <SummaryCard data={status} />
       <KeyNumbers data={status} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <ReconciliationCard data={status} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <ConfigurationCard data={status} />
         <ComponentHealthCard data={status} />
       </div>

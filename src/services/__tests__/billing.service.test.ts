@@ -24,6 +24,7 @@ const group: BillingGroup = {
   portal_enabled: false,
   provisioning_enabled: true,
   webhooks_enabled: false,
+  sync_enabled: false,
   credential_status: 'active',
   has_secret_key: true,
   has_webhook_secret: false,
@@ -196,6 +197,23 @@ describe('billingService writes', () => {
       { checkout_enabled: true }
     );
     expect(updated.checkout_enabled).toBe(true);
+  });
+
+  it('updateCapabilities sends the sync flag alone', async () => {
+    client.put.mockResolvedValue({
+      success: true,
+      billing_group: { ...group, sync_enabled: true },
+    });
+
+    const updated = await billingService.updateCapabilities('bg_123', {
+      sync_enabled: true,
+    });
+
+    expect(client.put).toHaveBeenCalledWith(
+      '/admin/billing/bg_123/capabilities',
+      { sync_enabled: true }
+    );
+    expect(updated.sync_enabled).toBe(true);
   });
 
   it('credentials use JSON bodies (never form encoding)', async () => {
