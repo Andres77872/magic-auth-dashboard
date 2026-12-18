@@ -18,6 +18,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { UserAvatar } from '@/components/features/users/UserAvatar';
 import { UserActionsMenu } from '@/components/features/users/UserActionsMenu';
 import { CreateUserModal } from '@/components/features/users/CreateUserModal';
+import {
+  EntityCombobox,
+  useProjectOptions,
+} from '@/components/features/shared-pickers';
 import { ConfirmDialog } from '@/components/common';
 import {
   useAuth,
@@ -33,6 +37,12 @@ import {
   formatRelativeTime,
 } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
+import { userGroupLabel } from '@/utils/group-display';
+import {
+  ALL_PROJECTS_LABEL,
+  emailOrFallback,
+  reachesAllProjects,
+} from '@/utils/user-display';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/auth.types';
 import type { UserListParams } from '@/types/user.types';
@@ -47,6 +57,8 @@ const SORTABLE: ReadonlyArray<NonNullable<UserListParams['sort_by']>> = [
   'last_login',
 ];
 const PAGE_SIZES = [25, 50, 100];
+/** The longest search `GET /admin/users` accepts. */
+const SEARCH_MAX_LENGTH = 200;
 
 function readTypeFilter(value: string | null): TypeFilter {
   return (TYPE_FILTERS as readonly string[]).includes(value ?? '')
@@ -95,7 +107,8 @@ export function UserListPage(): React.JSX.Element {
   // URL is the source of truth for filters, so views are shareable.
   const typeFilter = readTypeFilter(searchParams.get('type'));
   const includeInactive = searchParams.get('status') === 'all';
-  const query = searchParams.get('q') ?? '';
+  const query = (searchParams.get('q') ?? '').slice(0, SEARCH_MAX_LENGTH);
+  const projectFilter = searchParams.get('project') ?? '';
   const limit = PAGE_SIZES.includes(Number(searchParams.get('limit')))
     ? Number(searchParams.get('limit'))
     : 25;
@@ -150,13 +163,30 @@ export function UserListPage(): React.JSX.Element {
       offset,
       search: query,
       userType: typeFilter === 'all' ? undefined : typeFilter,
+      projectFilter: projectFilter || undefined,
       includeInactive,
       sortBy,
       sortOrder,
     });
+  // Totals count every match of the search and filters.
+  const total = pagination?.total;
 
-  // `/users/list` totals ignore search, so only trust them without a query.
-  const trustedTotal = query ? undefined : pagination?.total;
+  // A page past the end (a deletion emptied it, or an old link): go to the last page.
+  const pastTheEnd =
+    !isLoading &&
+    !error &&
+    users.length === 0 &&
+    offset > 0 &&
+    (total ?? 0) > 0;
+  useEffect(() => {
+    if (!pastTheEnd || !total) return;
+    const lastPage = Math.ceil(total / limit);
+    updateParams({ page: lastPage > 1 ? String(lastPage) : null }, false);
+  }, [pastTheEnd, total, limit, updateParams]);
+  const projects = useProjectOptions();
+  const projectName = projects.options.find(
+    (option) => option.value === projectFilter
+  )?.label;
 
   const [showCreate, setShowCreate] = useState(false);
   const [selected, setSelected] = useState<User[]>([]);
@@ -165,7 +195,7 @@ export function UserListPage(): React.JSX.Element {
   >(null);
 
   // Clear the selection whenever the visible page changes.
-  const pageKey = `${typeFilter}|${includeInactive}|${query}|${page}|${limit}|${sortBy ?? ''}:${sortOrder}`;
+  const pageKey = `${typeFilter}|${includeInactive}|${query}|${projectFilter}|${page}|${limit}|${sortBy ?? ''}:${sortOrder}`;
   const [lastPageKey, setLastPageKey] = useState(pageKey);
   if (pageKey !== lastPageKey) {
     setLastPageKey(pageKey);
@@ -197,7 +227,7 @@ export function UserListPage(): React.JSX.Element {
                 )}
               </Link>
               <span className="block truncate text-xs text-muted-foreground">
-                {user.email || 'No email'}
+                {emailOrFallback(user.email)}
               </span>
             </div>
           </div>
@@ -216,7 +246,7 @@ export function UserListPage(): React.JSX.Element {
         hideOnMobile: true,
         render: (_value, user) => (
           <ChipList
-            items={(user.groups ?? []).map((group) => group.group_name)}
+            items={(user.groups ?? []).map((group) => userGroupLabel(group))}
             emptyLabel="No groups"
           />
         ),
@@ -225,12 +255,24 @@ export function UserListPage(): React.JSX.Element {
         key: 'projects',
         header: 'Projects',
         hideOnMobile: true,
-        render: (_value, user) => (
-          <ChipList
-            items={(user.projects ?? []).map((project) => project.project_name)}
-            emptyLabel="No access"
-          />
-        ),
+        // The list only joins group access; root needs no group to reach
+        // every project, so say that instead of listing a partial set.
+        render: (_value, user) =>
+          reachesAllProjects(user) ? (
+            <span
+              className="text-xs text-muted-foreground"
+              title="Root reaches every active project without groups"
+            >
+              {ALL_PROJECTS_LABEL}
+            </span>
+          ) : (
+            <ChipList
+              items={(user.projects ?? []).map(
+                (project) => project.project_name
+              )}
+              emptyLabel="No access"
+            />
+          ),
       },
       {
         key: 'is_active',
@@ -346,16 +388,27 @@ export function UserListPage(): React.JSX.Element {
     }
   };
 
-  const hasFilters = typeFilter !== 'all' || includeInactive || Boolean(query);
+  const hasFilters =
+    typeFilter !== 'all' ||
+    includeInactive ||
+    Boolean(query) ||
+    Boolean(projectFilter);
   const clearFilters = (): void => {
     setSearchInput('');
-    updateParams({ type: null, status: null, q: null });
+    updateParams({ type: null, status: null, q: null, project: null });
   };
 
   const subtitle =
-    trustedTotal !== undefined
-      ? `${formatNumber(trustedTotal)} ${typeFilter === 'all' ? '' : `${typeFilter} `}${trustedTotal === 1 ? 'account' : 'accounts'}${includeInactive ? ' including deactivated' : ''}`
-      : 'People who can sign in to your projects or this console';
+    total === undefined
+      ? 'People who can sign in to your projects or this console'
+      : [
+          `${formatNumber(total)} ${typeFilter === 'all' ? '' : `${typeFilter} `}${total === 1 ? 'account' : 'accounts'}`,
+          projectFilter ? `with access to ${projectName ?? 'the project'}` : '',
+          query ? `matching “${query}”` : '',
+          includeInactive ? 'including deactivated' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
 
   const selfSelected = selected.some(
     (user) => user.user_hash === currentUser?.user_hash
@@ -399,14 +452,21 @@ export function UserListPage(): React.JSX.Element {
         />
       ) : (
         <div className={cn('transition-opacity', isRefreshing && 'opacity-70')}>
+          {error && (
+            <p className="mb-3 text-xs text-destructive" role="alert">
+              The list could not be refreshed: {error}
+            </p>
+          )}
           <DataView<User>
             data={users}
             columns={columns}
             keyExtractor={(user) => user.user_hash}
             showSearch
             searchValue={searchInput}
-            onSearchChange={setSearchInput}
-            searchPlaceholder="Search by username or email"
+            onSearchChange={(value) =>
+              setSearchInput(value.slice(0, SEARCH_MAX_LENGTH))
+            }
+            searchPlaceholder="Search by username, email or user hash"
             toolbarFilters={
               <>
                 <TabNavigation
@@ -424,6 +484,24 @@ export function UserListPage(): React.JSX.Element {
                     { id: 'consumer', label: 'Consumer' },
                   ]}
                 />
+                <div className="w-full sm:w-56">
+                  <EntityCombobox
+                    id="users-project-filter"
+                    aria-label="Filter by project"
+                    value={projectFilter}
+                    options={projects.options}
+                    isLoading={projects.isLoading}
+                    error={projects.error}
+                    footnote={projects.footnote}
+                    onChange={(option) =>
+                      updateParams({ project: option?.value ?? null })
+                    }
+                    placeholder="All projects"
+                    searchPlaceholder="Search projects"
+                    emptyText="No projects match"
+                    clearable
+                  />
+                </div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                   <Checkbox
                     checked={includeInactive}
@@ -478,10 +556,8 @@ export function UserListPage(): React.JSX.Element {
             offset={offset}
             limit={limit}
             pageCount={users.length}
-            total={trustedTotal}
-            hasMore={
-              trustedTotal === undefined ? users.length === limit : undefined
-            }
+            total={total}
+            hasMore={pagination?.has_more}
             onOffsetChange={(nextOffset) =>
               updateParams(
                 { page: String(Math.floor(nextOffset / limit) + 1) },

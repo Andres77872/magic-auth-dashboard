@@ -212,6 +212,11 @@ export function ApiRequestsTab(): React.JSX.Element {
 
   return (
     <div className={cn('transition-opacity', isRefreshing && 'opacity-70')}>
+      {error && (
+        <p className="mb-3 text-xs text-destructive" role="alert">
+          The request log could not be refreshed: {error}
+        </p>
+      )}
       <DataView<ApiAuditLog>
         data={logs}
         columns={COLUMNS}

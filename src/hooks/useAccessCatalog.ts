@@ -22,11 +22,14 @@ function distinct(values: string[]): string[] {
   );
 }
 
-/** Global roles, permission groups and permissions, each loaded once and refreshable on its own. */
+/**
+ * Global roles, permission groups and permissions, each loaded in full (every
+ * page) and refreshable on its own.
+ */
 export function useAccessCatalog(): AccessCatalog {
   const fetchRoles = useCallback(async () => {
     const roles = await globalRolesService.getRoles();
-    // Higher priority first, then by name — the backend's own listing order.
+    // Higher priority first, then by display name (the API breaks ties by `role_name`).
     return [...roles].sort(
       (a, b) =>
         b.role_priority - a.role_priority ||

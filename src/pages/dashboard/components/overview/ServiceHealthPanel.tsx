@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { Panel } from '@/components/common/Panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { rollupStatus, statusTone, type StatusTone } from '@/lib/status-tone';
+import { statusTone, type StatusTone } from '@/lib/status-tone';
 import { cn } from '@/lib/utils';
 import { ROUTES } from '@/utils/routes';
 import type { SystemHealthData } from '@/types/dashboard.types';
@@ -15,6 +15,8 @@ interface ServiceHealthPanelProps {
   healthError: string | null;
   isLoading: boolean;
   billing: BillingMetrics | null;
+  /** Billing groups whose catalog drifted from Stripe or failed to sync; `null` while unknown. */
+  billingSyncIssues?: number | null;
   canViewDetails: boolean;
   onRetry: () => void;
 }
@@ -53,7 +55,9 @@ interface AttentionItem {
 
 function collectAttention(
   health: SystemHealthData | null,
-  billing: BillingMetrics | null
+  billing: BillingMetrics | null,
+  billingSyncIssues: number | null,
+  canViewDetails: boolean
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   if (health) {
@@ -75,6 +79,24 @@ function collectAttention(
         text: `${dlq} email${dlq === 1 ? '' : 's'} in the dead-letter queue`,
       });
     }
+    // api.auth decides the overall status (it knows which switched-off
+    // components are harmless). When it is not healthy and no component above
+    // explains why, still say so: the panel must never report "nothing needs
+    // your attention" next to a degraded service.
+    if (items.length === 0 && statusTone(health.status) !== 'success') {
+      items.push({
+        id: 'health-overall',
+        text: `The health check reports the service as ${statusText(health.status).toLowerCase()}`,
+        href: canViewDetails ? ROUTES.SYSTEM : undefined,
+      });
+    }
+  }
+  if (billingSyncIssues) {
+    items.push({
+      id: 'billing-sync',
+      text: `${billingSyncIssues} billing group${billingSyncIssues === 1 ? '' : 's'} out of sync with Stripe`,
+      href: ROUTES.BILLING,
+    });
   }
   if (billing) {
     if (billing.catalog_failed > 0) {
@@ -102,19 +124,22 @@ export function ServiceHealthPanel({
   healthError,
   isLoading,
   billing,
+  billingSyncIssues = null,
   canViewDetails,
   onRetry,
 }: ServiceHealthPanelProps): React.JSX.Element {
   const visible = health
     ? COMPONENTS.filter(({ key }) => health.components[key])
     : [];
-  const overall = health
-    ? rollupStatus([
-        health.status,
-        ...visible.map(({ key }) => health.components[key]?.status),
-      ])
-    : undefined;
-  const attention = collectAttention(health, billing);
+  // The backend's own rollup, not one recomputed here: a switched-off
+  // component (Patreon, billing, email) is not a fault.
+  const overall = health?.status;
+  const attention = collectAttention(
+    health,
+    billing,
+    billingSyncIssues,
+    canViewDetails
+  );
 
   return (
     <Panel

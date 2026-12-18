@@ -109,7 +109,7 @@ class ProjectService {
   /**
    * `GET /projects`. When `limit` is omitted the API maximum is requested,
    * because callers are pickers that need the whole list (api.auth's own
-   * default is 10). Root pagination totals are page lengths; see the type.
+   * default is 10).
    */
   async getProjects(
     params: ProjectListParams = {}
@@ -117,8 +117,9 @@ class ProjectService {
     const res = await getJson<ProjectListResponse>('/projects', {
       limit: params.limit ?? PROJECT_LIST_MAX_LIMIT,
       offset: params.offset,
-      // Whitespace-only search is a 400 for root/admin callers.
       search: params.search?.trim(),
+      sort_by: params.sort_by,
+      sort_order: params.sort_order,
     });
     return { ...res, projects: res.projects ?? [] };
   }

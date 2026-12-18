@@ -68,20 +68,28 @@ export interface MemberCandidate {
 
 export interface UseMemberCandidatesReturn {
   candidates: MemberCandidate[];
+  /** Every active user matching the search; more than `candidates` when the list was cut. */
+  total: number;
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
   refetch: () => Promise<void>;
 }
 
+/** How many users the add-members picker lists at a time. */
+export const MEMBER_CANDIDATES_LIMIT = 50;
+
 /** Active users matching `search` (`GET /users/list`, 50 at a time) for the add-members picker. */
 export function useMemberCandidates(
   search: string,
   enabled: boolean
 ): UseMemberCandidatesReturn {
-  const fetcher = useCallback(async (): Promise<MemberCandidate[]> => {
+  const fetcher = useCallback(async (): Promise<{
+    candidates: MemberCandidate[];
+    total: number;
+  }> => {
     const res = await userService.getUsers({
-      limit: 50,
+      limit: MEMBER_CANDIDATES_LIMIT,
       search: search.trim() || undefined,
       sort_by: 'username',
       sort_order: 'asc',
@@ -92,18 +100,29 @@ export function useMemberCandidates(
       throw new Error(
         'Unexpected response from the server while loading users.'
       );
-    return res.users.map((user) => ({
+    const candidates = res.users.map((user) => ({
       user_hash: user.user_hash,
       username: user.username,
       email: user.email ?? null,
       user_type: user.user_type,
     }));
+    return {
+      candidates,
+      total: Math.max(res.pagination?.total ?? 0, candidates.length),
+    };
   }, [search]);
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
     { enabled }
   );
-  return { candidates: data ?? [], isLoading, isRefreshing, error, refetch };
+  return {
+    candidates: data?.candidates ?? [],
+    total: data?.total ?? 0,
+    isLoading,
+    isRefreshing,
+    error,
+    refetch,
+  };
 }
 
 export default useGroupMemberActions;

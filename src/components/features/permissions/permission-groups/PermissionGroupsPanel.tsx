@@ -20,7 +20,6 @@ import type { AccessCatalog } from '@/hooks/useAccessCatalog';
 import type {
   GlobalPermission,
   GlobalPermissionGroup,
-  GlobalRole,
 } from '@/types/global-roles.types';
 import {
   AccessFormDialog,
@@ -40,7 +39,6 @@ interface PermissionGroupsPanelProps {
 }
 
 const ALL = '__all__';
-const NO_ROLES: GlobalRole[] = [];
 const NO_PERMISSIONS: GlobalPermission[] = [];
 
 function fields(categories: string[]): AccessFormField[] {
@@ -92,7 +90,7 @@ export function PermissionGroupsPanel({
   onCreateOpenChange,
 }: PermissionGroupsPanelProps): React.JSX.Element {
   const { showToast } = useToast();
-  const { permissionGroups, permissions, roles, groupCategories } = catalog;
+  const { permissionGroups, permissions, groupCategories } = catalog;
   const [category, setCategory] = useState(ALL);
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<GlobalPermissionGroup | null>(null);
@@ -240,7 +238,7 @@ export function PermissionGroupsPanel({
         open={selected !== null}
         onOpenChange={(open) => !open && onSelect(null)}
         permissions={permissions.data ?? NO_PERMISSIONS}
-        roles={roles.data ?? NO_ROLES}
+        permissionsStatus={permissions}
         canEdit={canEdit}
         onEdit={setEditing}
         onDelete={setDeleting}

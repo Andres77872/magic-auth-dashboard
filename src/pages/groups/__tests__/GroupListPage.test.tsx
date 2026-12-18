@@ -114,7 +114,45 @@ describe('GroupListPage — user groups (default tab)', () => {
     ).toBeNull();
   });
 
-  it('searches on the server and drops the total, which the backend does not filter', async () => {
+  it('names default groups after their project and keeps the stored name on hover', async () => {
+    const shop = { project_hash: 'PH-SHOP', project_name: 'Shop' };
+    vi.spyOn(groupService, 'listGroups').mockResolvedValue({
+      groups: [
+        {
+          ...userGroups[0],
+          group_name: 'admin_proj-1',
+          scope_project: shop,
+          default_role: 'admin',
+        },
+        // Named like a default group, but api.auth says it is not one.
+        {
+          ...userGroups[1],
+          group_name: 'user_research',
+          scope_project: null,
+          default_role: null,
+        },
+      ],
+      total: 2,
+    });
+    renderGroupRoutes('/groups');
+
+    const link = await screen.findByRole('link', {
+      name: 'Shop · Administrators',
+    });
+    expect(link).toHaveAttribute('title', 'Stored name: admin_proj-1');
+    expect(
+      within(link.closest('tr') as HTMLElement).getByText('Project default')
+    ).toHaveAttribute('title', 'Created automatically with Shop');
+    expect(
+      within(
+        screen
+          .getByRole('link', { name: 'user_research' })
+          .closest('tr') as HTMLElement
+      ).queryByText('Project default')
+    ).not.toBeInTheDocument();
+  });
+
+  it('searches names, descriptions and projects on the server and counts the matches', async () => {
     renderGroupRoutes('/groups');
     await screen.findByText('admin_abc');
     expect(
@@ -122,21 +160,100 @@ describe('GroupListPage — user groups (default tab)', () => {
     ).toBeInTheDocument();
 
     fireEvent.change(
-      screen.getByRole('searchbox', { name: 'Search user groups by name' }),
+      screen.getByRole('searchbox', {
+        name: 'Search by name, description or project',
+      }),
       {
-        target: { value: 'adm' },
+        target: { value: 'shop admin' },
       }
     );
 
     await waitFor(() =>
       expect(groupService.listGroups).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'adm', offset: 0 })
+        expect.objectContaining({ search: 'shop admin', offset: 0 })
       )
     );
-    await waitFor(() =>
-      expect(screen.getByText('Showing 1–2 user groups')).toBeInTheDocument()
-    );
+    expect(
+      screen.getByText('Showing 1–2 of 2 user groups')
+    ).toBeInTheDocument();
+    // The header count is for the whole list, so it steps aside.
     expect(screen.queryByText(/^2 groups ·/)).not.toBeInTheDocument();
+  });
+
+  it('explains an empty search without offering to create a group', async () => {
+    renderGroupRoutes('/groups');
+    await screen.findByText('admin_abc');
+    vi.mocked(groupService.listGroups).mockResolvedValue({
+      groups: [],
+      total: 0,
+    });
+
+    fireEvent.change(
+      screen.getByRole('searchbox', {
+        name: 'Search by name, description or project',
+      }),
+      { target: { value: 'atlas' } }
+    );
+
+    expect(
+      await screen.findByText('No user groups match “atlas”')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Every word must appear in a group’s name, its description or its project’s name.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: 'Create user group' })
+    ).toHaveLength(1);
+  });
+
+  it('lists only the groups created with projects, or only custom ones, from the server', async () => {
+    renderGroupRoutes('/groups');
+    await screen.findByText('admin_abc');
+    vi.mocked(groupService.listGroups).mockResolvedValue({
+      groups: [],
+      total: 0,
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Project defaults' }));
+
+    await waitFor(() =>
+      expect(groupService.listGroups).toHaveBeenLastCalledWith(
+        expect.objectContaining({ default_groups: 'only', offset: 0 })
+      )
+    );
+    expect(
+      await screen.findByText('No user groups created with projects')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^0 groups ·/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+    await waitFor(() =>
+      expect(groupService.listGroups).toHaveBeenLastCalledWith(
+        expect.objectContaining({ default_groups: 'exclude' })
+      )
+    );
+    expect(
+      await screen.findByText('No custom user groups')
+    ).toBeInTheDocument();
+  });
+
+  it('sorts the Name column in display order on the server', async () => {
+    renderGroupRoutes('/groups');
+    await screen.findByText('admin_abc');
+    expect(groupService.listGroups).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'name', sort_order: 'asc' })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Sort by Name/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Sort by Name/ }));
+
+    await waitFor(() =>
+      expect(groupService.listGroups).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort_by: 'name', sort_order: 'desc' })
+      )
+    );
   });
 
   it('creates a user group and opens it', async () => {
@@ -212,12 +329,36 @@ describe('GroupListPage — project groups tab', () => {
     ).toBeInTheDocument();
   });
 
+  it('names a project’s default group after the project and drops the id from its description', async () => {
+    vi.spyOn(projectGroupService, 'listProjectGroups').mockResolvedValue({
+      projectGroups: [
+        {
+          ...projectGroups[0],
+          scope_project: { project_hash: 'PH-ABC', project_name: 'Shop' },
+          is_project_default: true,
+        },
+        { ...projectGroups[1], scope_project: null, is_project_default: false },
+      ],
+      total: 2,
+    });
+    renderGroupRoutes('/groups?tab=project-groups');
+
+    const link = await screen.findByRole('link', { name: 'Shop · Default' });
+    expect(link).toHaveAttribute('title', 'Stored name: default_abc');
+    expect(
+      screen.getByText('Default project group for Shop')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/for abc/)).not.toBeInTheDocument();
+  });
+
   it('keeps the total while searching because the project-group count respects search', async () => {
     renderGroupRoutes('/groups?tab=project-groups');
     await screen.findByText('mobile');
 
     fireEvent.change(
-      screen.getByRole('searchbox', { name: 'Search project groups by name' }),
+      screen.getByRole('searchbox', {
+        name: 'Search by name, description or project',
+      }),
       {
         target: { value: 'mob' },
       }

@@ -26,6 +26,11 @@ import {
 import { UserTypeBadge } from '@/components/common/UserTypeBadge';
 import { Avatar } from '@/components/ui/avatar';
 import { ROUTES } from '@/utils/routes';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  userGroupLabel,
+} from '@/utils/group-display';
 import { cn } from '@/lib/utils';
 import { getVisibleSections } from './nav-utils';
 import { NavIcon } from './NavIcon';
@@ -175,7 +180,7 @@ export function CommandPalette({
           next.push({
             id: `user-group-${group.group_hash}`,
             kind: 'user-group',
-            label: group.group_name,
+            label: userGroupLabel(group),
             hint: group.description ?? undefined,
             path: `${ROUTES.GROUPS}/${encodeURIComponent(group.group_hash)}`,
             icon: <Users className="h-4 w-4" aria-hidden="true" />,
@@ -187,8 +192,9 @@ export function CommandPalette({
           next.push({
             id: `project-group-${group.group_hash}`,
             kind: 'project-group',
-            label: group.group_name,
-            hint: group.description ?? undefined,
+            label: projectGroupLabel(group),
+            hint:
+              projectGroupDescription(group, group.description) ?? undefined,
             path: `${ROUTES.PROJECT_GROUPS}/${encodeURIComponent(group.group_hash)}`,
             icon: <Layers className="h-4 w-4" aria-hidden="true" />,
           });

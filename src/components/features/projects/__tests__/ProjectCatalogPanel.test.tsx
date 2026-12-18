@@ -33,7 +33,6 @@ vi.mock('@/hooks/useToast', () => ({
 }));
 
 const editorRole: CatalogedRole = {
-  id: 'r1',
   role_hash: 'role-editor',
   role_name: 'editor',
   role_display_name: 'Editor',
@@ -46,7 +45,6 @@ const editorRole: CatalogedRole = {
 };
 
 const billingGroup: CatalogedPermissionGroup = {
-  id: 'g1',
   group_hash: 'pg-billing',
   group_name: 'billing_read',
   group_display_name: 'Billing read',

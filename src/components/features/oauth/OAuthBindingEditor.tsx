@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
+import { userGroupLabel } from '@/utils/group-display';
 import type {
   OAuthBindingInfo,
   OAuthBindingUpsertRequest,
@@ -129,7 +130,7 @@ export function OAuthBindingEditor({
   const groupOptions = React.useMemo(() => {
     const options = availableGroups.map((group) => ({
       value: group.group_hash,
-      label: group.group_name,
+      label: userGroupLabel(group),
     }));
     if (
       binding.default_user_group_hash &&

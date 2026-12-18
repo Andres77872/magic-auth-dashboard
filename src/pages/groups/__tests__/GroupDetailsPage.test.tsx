@@ -230,6 +230,92 @@ describe('GroupDetailsPage', () => {
     );
   });
 
+  it('names a project’s default group after its project and lists the projects it reaches', async () => {
+    const stored = 'admin_proj-6f1c2a9e';
+    const shop = { project_hash: 'PH-SHOP', project_name: 'Shop' };
+    const base = details(stored);
+    vi.spyOn(groupService, 'getGroup').mockResolvedValue({
+      ...base,
+      group: { ...base.group, scope_project: shop, default_role: 'admin' },
+      reachableProjects: [
+        { ...shop, project_description: null },
+        {
+          project_hash: 'PH-BLOG',
+          project_name: 'Blog',
+          project_description: 'Company blog',
+        },
+      ],
+    });
+    vi.spyOn(groupService, 'listProjectGroupGrants').mockResolvedValue([
+      {
+        group_hash: 'PG-1',
+        group_name: 'default_proj-6f1c2a9e',
+        group_description: 'Default project group for proj-6f1c2a9e',
+        created_at: null,
+        is_active: true,
+        granted_at: null,
+        scope_project: shop,
+        is_project_default: true,
+      },
+    ]);
+    const del = vi
+      .spyOn(groupService, 'deleteGroup')
+      .mockResolvedValue(undefined);
+    renderGroupRoutes('/groups/UG-1');
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Shop · Administrators',
+      })
+    ).toBeInTheDocument();
+    expect(screen.getByText(stored)).toBeInTheDocument();
+    const projectFact = screen.getByText('Project', { selector: 'dt' })
+      .parentElement as HTMLElement;
+    expect(
+      within(projectFact).getByRole('link', { name: 'Shop' })
+    ).toHaveAttribute('href', '/projects/PH-SHOP');
+    const reachable = screen.getByRole('region', {
+      name: 'Reachable projects',
+    });
+    expect(
+      within(reachable).getByRole('link', { name: 'Blog' })
+    ).toHaveAttribute('title', 'Company blog');
+    expect(
+      within(reachable).getByRole('link', { name: 'Shop' })
+    ).toHaveAttribute('href', '/projects/PH-SHOP');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Project groups/ }));
+    expect(await screen.findByText('Shop · Default')).toBeInTheDocument();
+    expect(
+      screen.getByText('Default project group for Shop')
+    ).toBeInTheDocument();
+
+    // Deleting still asks for the stored name.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More actions' }), {
+      key: 'Enter',
+    });
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Delete user group' })
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText('Shop · Administrators')
+    ).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: 'Shop · Administrators' },
+    });
+    const confirm = within(dialog).getByRole('button', {
+      name: 'Delete user group',
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: stored },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(del).toHaveBeenCalledWith('UG-1'));
+  });
+
   it('shows the backend error with a retry when the group cannot be loaded', async () => {
     vi.spyOn(groupService, 'getGroup').mockRejectedValue(
       new Error('User group not found')

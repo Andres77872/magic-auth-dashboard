@@ -6,7 +6,10 @@ import type { GroupKind } from './GroupBadges';
 
 export interface DeleteGroupDialogProps {
   kind: GroupKind;
+  /** Stored name; typing it confirms the deletion. */
   groupName: string;
+  /** How the group is named in the message when that differs from its stored name (see `@/utils/group-display`). */
+  label?: string;
   /** Members (user group) or projects (project group); null when unknown. */
   count: number | null;
   onClose: () => void;
@@ -22,6 +25,7 @@ export interface DeleteGroupDialogProps {
 export function DeleteGroupDialog({
   kind,
   groupName,
+  label = groupName,
   count,
   onClose,
   onDelete,
@@ -48,7 +52,7 @@ export function DeleteGroupDialog({
       <>
         {count !== null && count > 0 && (
           <>
-            <strong className="text-foreground">{groupName}</strong> has{' '}
+            <strong className="text-foreground">{label}</strong> has{' '}
             {formatCount(count, 'member')}. They lose access to the projects
             this group reaches (unless another group grants them) and are signed
             out of those projects.{' '}
@@ -61,7 +65,7 @@ export function DeleteGroupDialog({
       <>
         {count !== null && count > 0 && (
           <>
-            <strong className="text-foreground">{groupName}</strong> contains{' '}
+            <strong className="text-foreground">{label}</strong> contains{' '}
             {formatCount(count, 'project')}. User groups granted it lose access
             to them (unless another project group covers them) and affected
             sessions are signed out. The projects themselves are not

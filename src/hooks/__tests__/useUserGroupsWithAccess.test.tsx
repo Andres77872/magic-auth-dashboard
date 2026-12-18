@@ -30,12 +30,13 @@ describe('useUserGroupsWithAccess', () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
-  it('returns the user groups granted the project group and how many could not be checked', async () => {
+  it('returns the user groups granted the project group, their total and how many could not be checked', async () => {
     vi.spyOn(
       projectGroupService,
       'getUserGroupsForProjectGroup'
     ).mockResolvedValue({
       userGroups: [granted],
+      total: 1,
       uncheckedCount: 2,
     });
 
@@ -44,6 +45,7 @@ describe('useUserGroupsWithAccess', () => {
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.userGroups).toEqual([granted]);
+    expect(result.current.total).toBe(1);
     expect(result.current.uncheckedCount).toBe(2);
     expect(result.current.error).toBeNull();
   });
@@ -64,7 +66,7 @@ describe('useUserGroupsWithAccess', () => {
     vi.spyOn(
       projectGroupService,
       'getUserGroupsForProjectGroup'
-    ).mockResolvedValue({ userGroups: [], uncheckedCount: 0 });
+    ).mockResolvedValue({ userGroups: [], total: 0, uncheckedCount: 0 });
     const grant = vi
       .spyOn(groupService, 'grantProjectGroupAccess')
       .mockImplementation((ug: string) =>

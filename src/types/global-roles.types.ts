@@ -61,9 +61,11 @@ export interface GlobalRoleAssignment {
   role: { role_hash: string; role_name: string };
 }
 
-/** A role suggested for a project (`GET /roles/projects/{hash}/catalog/roles`). UI metadata only. */
+/**
+ * A role suggested for a project (`GET /roles/projects/{hash}/catalog/roles`). UI metadata only.
+ * Any signed-in user may read it, so it carries no internal ids or who added it.
+ */
 export interface CatalogedRole {
-  id: string;
   role_hash: string;
   role_name: string;
   role_display_name: string;
@@ -73,8 +75,6 @@ export interface CatalogedRole {
   catalog_purpose?: string | null;
   notes?: string | null;
   added_at?: string | null;
-  added_by?: string | null;
-  added_by_username?: string | null;
 }
 
 export interface CreateGlobalRoleRequest {

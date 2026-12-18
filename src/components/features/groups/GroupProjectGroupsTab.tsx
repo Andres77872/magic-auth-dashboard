@@ -8,6 +8,11 @@ import { Button } from '@/components/ui/button';
 import { useGroupProjectGroupGrants } from '@/hooks/useGroupDetails';
 import { useToast } from '@/hooks/useToast';
 import { formatCount, formatNumber } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  storedNameHint,
+} from '@/utils/group-display';
 import type { GroupBatchResult, ProjectGroupGrant } from '@/types/group.types';
 import { DefaultGroupBadge } from './GroupBadges';
 import { GrantProjectGroupsModal } from './GrantProjectGroupsModal';
@@ -55,7 +60,10 @@ export function GroupProjectGroupsTab({
     setIsRevoking(true);
     try {
       await revoke(target.group_hash);
-      showToast(`Revoked ${target.group_name} from ${groupName}.`, 'success');
+      showToast(
+        `Revoked ${projectGroupLabel(target)} from ${groupName}.`,
+        'success'
+      );
       setToRevoke(null);
       void refetch();
       onAccessChange?.();
@@ -73,14 +81,18 @@ export function GroupProjectGroupsTab({
     {
       key: 'group_name',
       header: 'Project group',
-      render: (_value, pg) => (
-        <NameCell
-          to={groupRoutes.projectGroup(pg.group_hash)}
-          name={pg.group_name}
-          description={pg.group_description}
-          badges={<DefaultGroupBadge kind="project" name={pg.group_name} />}
-        />
-      ),
+      render: (_value, pg) => {
+        const label = projectGroupLabel(pg);
+        return (
+          <NameCell
+            to={groupRoutes.projectGroup(pg.group_hash)}
+            name={label}
+            storedName={storedNameHint(label, pg.group_name)}
+            description={projectGroupDescription(pg, pg.group_description)}
+            badges={<DefaultGroupBadge kind="project" group={pg} />}
+          />
+        );
+      },
     },
     {
       key: 'granted_at',
@@ -102,7 +114,7 @@ export function GroupProjectGroupsTab({
             className="h-8 w-8 p-0"
             onClick={() => setToRevoke(pg)}
             disabled={!canManage}
-            aria-label={`Revoke ${pg.group_name} from ${groupName}`}
+            aria-label={`Revoke ${projectGroupLabel(pg)} from ${groupName}`}
             title={
               canManage
                 ? 'Revoke access'
@@ -187,7 +199,9 @@ export function GroupProjectGroupsTab({
               Members of{' '}
               <strong className="text-foreground">{groupName}</strong> lose
               access to the projects in{' '}
-              <strong className="text-foreground">{toRevoke.group_name}</strong>{' '}
+              <strong className="text-foreground">
+                {projectGroupLabel(toRevoke)}
+              </strong>{' '}
               unless another grant covers them. Their sessions for those
               projects are signed out.
             </>

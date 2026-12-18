@@ -1,5 +1,5 @@
 import { Input } from '@/components/ui/input';
-import type { DocumentPreview } from './clientMetadata';
+import { MAX_CLIENT_ID_LENGTH, type DocumentPreview } from './clientMetadata';
 
 interface Props {
   existing: boolean;
@@ -33,7 +33,7 @@ export function ClientDocumentFields({
         <Input
           required
           type="url"
-          maxLength={100}
+          maxLength={MAX_CLIENT_ID_LENGTH}
           value={url}
           readOnly={existing}
           onChange={(event) => setUrl(event.target.value)}

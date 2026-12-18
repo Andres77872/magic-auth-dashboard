@@ -7,6 +7,7 @@ import { useAsyncData } from '@/hooks';
 import { groupService } from '@/services/group.service';
 import { permissionAssignmentsService } from '@/services/permission-assignments.service';
 import { ROUTES } from '@/utils/routes';
+import { userGroupLabel } from '@/utils/group-display';
 import type { AccessCatalog } from '@/hooks/useAccessCatalog';
 import type { AssignedPermissionGroup } from '@/types/permission-assignments.types';
 import type { GlobalPermissionGroup } from '@/types/global-roles.types';
@@ -31,11 +32,10 @@ export function UserGroupAssignmentsPanel({
   selectedGroupHash,
   onSelectGroup,
 }: UserGroupAssignmentsPanelProps): React.JSX.Element {
+  // Every group, in display order (a project's groups together, admins first).
   const fetchGroups = useCallback(async () => {
-    const res = await groupService.listGroups({ limit: 1000 });
-    return [...res.groups].sort((a, b) =>
-      a.group_name.localeCompare(b.group_name)
-    );
+    const groups = await groupService.listAllGroups();
+    return groups.map((group) => ({ ...group, label: userGroupLabel(group) }));
   }, []);
   const userGroups = useAsyncData(fetchGroups);
 
@@ -65,7 +65,7 @@ export function UserGroupAssignmentsPanel({
         <SearchableSelect
           options={(userGroups.data ?? []).map((group) => ({
             value: group.group_hash,
-            label: group.group_name,
+            label: group.label,
           }))}
           value={selectedGroupHash ?? ''}
           onValueChange={(value) => onSelectGroup(value || null)}

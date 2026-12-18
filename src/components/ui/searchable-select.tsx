@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Check, ChevronsUpDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { matchesSearch } from '@/utils/search-words';
 import { Button } from './button';
 import { Input } from './input';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
@@ -8,6 +9,8 @@ import { Popover, PopoverContent, PopoverTrigger } from './popover';
 export interface SearchableSelectOption {
   value: string;
   label: string;
+  /** A second line under the label (e.g. a machine name); searched as well. */
+  description?: string;
   disabled?: boolean;
 }
 
@@ -44,11 +47,10 @@ export function SearchableSelect({
 
   const selectedOption = options.find((opt) => opt.value === value);
 
-  const filteredOptions = searchTerm
-    ? options.filter((opt) =>
-        opt.label.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : options;
+  // Every word of the search must appear in the label or the description.
+  const filteredOptions = options.filter((opt) =>
+    matchesSearch(searchTerm, [opt.label, opt.description])
+  );
 
   React.useEffect(() => {
     if (open && inputRef.current) {
@@ -216,11 +218,20 @@ export function SearchableSelect({
                 >
                   <Check
                     className={cn(
-                      'mr-2 h-4 w-4',
+                      'mr-2 h-4 w-4 shrink-0',
                       option.value === value ? 'opacity-100' : 'opacity-0'
                     )}
                   />
-                  {option.label}
+                  {option.description ? (
+                    <span className="min-w-0">
+                      <span className="block truncate">{option.label}</span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                  ) : (
+                    option.label
+                  )}
                 </div>
               ))
             )}

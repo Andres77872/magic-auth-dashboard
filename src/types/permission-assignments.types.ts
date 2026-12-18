@@ -43,9 +43,11 @@ export interface PermissionGroupDirectUser {
   notes?: string | null;
 }
 
-/** A permission group suggested for a project. UI metadata only — never used for authorization. */
+/**
+ * A permission group suggested for a project. UI metadata only — never used for authorization.
+ * Any signed-in user may read it, so it carries no internal ids or who added it.
+ */
 export interface CatalogedPermissionGroup {
-  id: string;
   group_hash: string;
   group_name: string;
   group_display_name: string;
@@ -54,7 +56,6 @@ export interface CatalogedPermissionGroup {
   catalog_purpose?: string | null;
   notes?: string | null;
   added_at?: string | null;
-  added_by?: string | null;
 }
 
 /** A project that lists a permission group in its catalog. */

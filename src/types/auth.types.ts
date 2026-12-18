@@ -1,3 +1,5 @@
+import type { UserGroupProjectFields } from './group.types';
+
 // User Type Enumeration
 export const UserType = {
   ROOT: 'root',
@@ -53,8 +55,11 @@ export interface UserTypeInfo {
   updated_at?: string | null;
 }
 
-/** A user's group membership (`groups` on `/users/list` and `/users/{hash}`). */
-export interface UserGroupAssignment {
+/**
+ * A user's group membership (`groups` on `/users/list` and `/users/{hash}`).
+ * Only `/users/list` adds `scope_project` and `default_role`.
+ */
+export interface UserGroupAssignment extends UserGroupProjectFields {
   group_hash: string;
   group_name: string;
   group_description?: string | null;

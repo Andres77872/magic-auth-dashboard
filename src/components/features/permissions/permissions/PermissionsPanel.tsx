@@ -41,7 +41,6 @@ interface PermissionsPanelProps {
 }
 
 const ALL = '__all__';
-const NO_GROUPS: GlobalPermissionGroup[] = [];
 
 function fields(categories: string[]): AccessFormField[] {
   return [
@@ -82,7 +81,6 @@ function toValues(permission: GlobalPermission | null): AccessFormValues {
 
 function PermissionSheet({
   permission,
-  groups,
   canEdit,
   onClose,
   onEdit,
@@ -90,7 +88,6 @@ function PermissionSheet({
   onOpenGroup,
 }: {
   permission: GlobalPermission | null;
-  groups: GlobalPermissionGroup[];
   canEdit: boolean;
   onClose: () => void;
   onEdit: (permission: GlobalPermission) => void;
@@ -98,25 +95,15 @@ function PermissionSheet({
   onOpenGroup: (groupHash: string) => void;
 }): React.JSX.Element | null {
   const permissionHash = permission?.permission_hash;
-  // No endpoint lists the groups containing a permission, so check each group.
-  const fetchContaining = useCallback(async (): Promise<
-    GlobalPermissionGroup[]
-  > => {
-    if (!permissionHash) return [];
-    const matches = await Promise.all(
-      groups.map(async (group) => {
-        const permissions = await globalRolesService.getGroupPermissions(
-          group.group_hash
-        );
-        return permissions.some((p) => p.permission_hash === permissionHash)
-          ? group
-          : null;
-      })
-    );
-    return matches.filter(
-      (group): group is GlobalPermissionGroup => group !== null
-    );
-  }, [permissionHash, groups]);
+  // One request lists the groups containing the permission, so "in no group"
+  // is only said once that list has loaded.
+  const fetchContaining = useCallback(
+    (): Promise<GlobalPermissionGroup[]> =>
+      permissionHash
+        ? globalRolesService.getPermissionPermissionGroups(permissionHash)
+        : Promise.resolve([]),
+    [permissionHash]
+  );
   const containing = useAsyncData(fetchContaining, {
     enabled: Boolean(permissionHash),
   });
@@ -217,7 +204,7 @@ export function PermissionsPanel({
   onCreateOpenChange,
 }: PermissionsPanelProps): React.JSX.Element {
   const { showToast } = useToast();
-  const { permissions, permissionGroups, permissionCategories } = catalog;
+  const { permissions, permissionCategories } = catalog;
   const [category, setCategory] = useState(ALL);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<GlobalPermission | null>(null);
@@ -365,7 +352,6 @@ export function PermissionsPanel({
       <PermissionSheet
         key={selected?.permission_hash ?? 'none'}
         permission={selected}
-        groups={permissionGroups.data ?? NO_GROUPS}
         canEdit={canEdit}
         onClose={() => setSelected(null)}
         onEdit={setEditing}

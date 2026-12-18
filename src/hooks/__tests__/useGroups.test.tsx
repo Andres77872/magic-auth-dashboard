@@ -19,7 +19,7 @@ describe('useGroups', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads the first page sorted by name and exposes the backend total', async () => {
+  it('loads the first page in display order with every group and exposes the backend total', async () => {
     const list = vi
       .spyOn(groupService, 'listGroups')
       .mockResolvedValue({ groups: [group('UG-1')], total: 40 });
@@ -31,13 +31,15 @@ describe('useGroups', () => {
       limit: 10,
       offset: 0,
       search: undefined,
-      sort_by: 'group_name',
+      sort_by: 'name',
       sort_order: 'asc',
+      default_groups: undefined,
     });
+    expect(result.current.defaultGroups).toBe('include');
     expect(result.current.total).toBe(40);
   });
 
-  it('hides the total while searching (the backend count ignores search) and resets to the first page', async () => {
+  it('counts the matches while searching and resets to the first page', async () => {
     const list = vi
       .spyOn(groupService, 'listGroups')
       .mockResolvedValue({ groups: [group('UG-1')], total: 40 });
@@ -58,7 +60,32 @@ describe('useGroups', () => {
       )
     );
     expect(result.current.offset).toBe(0);
-    expect(result.current.total).toBeUndefined();
+    expect(result.current.total).toBe(40);
+  });
+
+  it('filters project default groups on the server and returns to the first page', async () => {
+    const list = vi
+      .spyOn(groupService, 'listGroups')
+      .mockResolvedValue({ groups: [], total: 0 });
+    const { result } = renderHook(() => useGroups());
+    await waitFor(() => expect(list).toHaveBeenCalled());
+
+    act(() => result.current.setOffset(25));
+    act(() => result.current.setDefaultGroups('only'));
+
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ default_groups: 'only', offset: 0 })
+      )
+    );
+    expect(result.current.defaultGroups).toBe('only');
+
+    act(() => result.current.setDefaultGroups('include'));
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ default_groups: undefined })
+      )
+    );
   });
 
   it('passes server sort changes through and returns to the first page', async () => {

@@ -131,29 +131,65 @@ describe('TokenManagementPage', () => {
     );
   });
 
-  it('loads the admin overview once and says when it is truncated', async () => {
+  it('pages the admin overview on the server', async () => {
     mockedKeys.listKeys.mockResolvedValue({
       keys: [makeKey()],
       total: 350,
-      limit: 200,
-      offset: 0,
+      limit: 25,
+      offset: 25,
     });
-    renderPage();
+    renderPage('/tokens?page=2');
 
     expect(await screen.findByText('Billing worker')).toBeInTheDocument();
     expect(mockedKeys.listKeys).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: 200, offset: 0 })
+      expect.objectContaining({ limit: 25, offset: 25 })
     );
-    expect(
-      screen.getByText(/Showing the first 1 of 350 keys/)
-    ).toBeInTheDocument();
+    expect(mockedKeys.listKeys).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the rows and says so when a refresh fails', async () => {
+    mockedKeys.listKeys
+      .mockResolvedValueOnce({
+        keys: [makeKey()],
+        total: 1,
+        limit: 25,
+        offset: 0,
+      })
+      .mockRejectedValueOnce(new Error('Service unavailable'));
+    renderPage();
+
+    expect(await screen.findByText('Billing worker')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh API keys' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The API keys could not be refreshed: Service unavailable'
+    );
+    expect(screen.getByText('Billing worker')).toBeInTheDocument();
+  });
+
+  it('goes back to the last page when the page is past the end', async () => {
+    mockedKeys.listKeys.mockImplementation(({ offset }: { offset: number }) =>
+      Promise.resolve({
+        keys: offset >= 30 ? [] : [makeKey()],
+        total: 30,
+        limit: 25,
+        offset,
+      })
+    );
+    renderPage('/tokens?page=5');
+
+    expect(await screen.findByText('Billing worker')).toBeInTheDocument();
+    expect(mockedKeys.listKeys).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 25, offset: 25 })
+    );
   });
 
   it('revokes a key only after the name is typed, then refreshes', async () => {
     mockedKeys.listKeys.mockResolvedValue({
       keys: [makeKey()],
       total: 1,
-      limit: 200,
+      limit: 25,
       offset: 0,
     });
     mockedKeys.revokeKey.mockResolvedValue({
@@ -189,7 +225,7 @@ describe('TokenManagementPage', () => {
     mockedKeys.listKeys.mockResolvedValue({
       keys: [makeKey()],
       total: 1,
-      limit: 200,
+      limit: 25,
       offset: 0,
     });
     mockedKeys.revokeKey.mockResolvedValue({

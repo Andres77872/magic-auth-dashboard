@@ -84,8 +84,9 @@ export function OwnerPicker({
       onSearchChange={handleSearch}
       isLoading={users.isLoading}
       error={users.error}
+      footnote={users.footnote}
       placeholder={placeholder}
-      searchPlaceholder="Search by username or email"
+      searchPlaceholder="Search by username, email or user hash"
       emptyText="No users match"
       disabled={disabled}
       aria-label={ariaLabel}
@@ -116,6 +117,7 @@ export function ProjectPicker({
       onChange={onChange}
       isLoading={projects.isLoading}
       error={projects.error}
+      footnote={projects.footnote}
       placeholder={placeholder}
       searchPlaceholder="Search projects"
       emptyText={projects.isLoading ? 'Loading projects…' : 'No projects match'}

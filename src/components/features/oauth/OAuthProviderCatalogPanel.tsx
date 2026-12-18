@@ -44,6 +44,7 @@ import type {
 } from '@/types/oauth.types';
 import {
   catalogStatusPresentation,
+  catalogSwitchOverride,
   isCatalogDrift,
   providerTypeLabel,
 } from './oauth-status';
@@ -62,6 +63,51 @@ function isCatalogStatus(value: string): value is OAuthCatalogStatus {
 interface PendingStop {
   entry: OAuthProviderCatalogEntry;
   status: OAuthCatalogStatus;
+}
+
+interface CatalogSwitchProps {
+  checked: boolean;
+  disabled: boolean;
+  label: string;
+  /** Why the switch has no effect right now (see `catalogSwitchOverride`). */
+  override: string | null;
+  onChange: (checked: boolean) => void;
+}
+
+/**
+ * A catalog-level gate. It keeps its stored value, but when a general switch
+ * overrides it an "on" switch is dimmed and says it is off, so a disabled
+ * provider never reads as allowing sign-in.
+ */
+function CatalogSwitch({
+  checked,
+  disabled,
+  label,
+  override,
+  onChange,
+}: CatalogSwitchProps): React.JSX.Element {
+  const noteId = React.useId();
+  const overridden = checked && override !== null;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Switch
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={(next) => onChange(next === true)}
+        aria-label={label}
+        aria-describedby={overridden ? noteId : undefined}
+        className={cn(overridden && 'opacity-50')}
+      />
+      {overridden && (
+        <span
+          id={noteId}
+          className="text-[11px] leading-tight text-muted-foreground"
+        >
+          {override}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function OAuthProviderCatalogPanel(): React.JSX.Element {
@@ -246,6 +292,10 @@ export function OAuthProviderCatalogPanel(): React.JSX.Element {
                 providers.map((entry) => {
                   const busy = pendingProvider === entry.provider_type;
                   const label = providerTypeLabel(entry.provider_type);
+                  const override = catalogSwitchOverride(
+                    entry.status,
+                    oauthEnabled
+                  );
                   return (
                     <TableRow key={entry.provider_type}>
                       <TableCell className="pl-5">
@@ -279,30 +329,28 @@ export function OAuthProviderCatalogPanel(): React.JSX.Element {
                       </TableCell>
                       <TableCell>{statusCell(entry)}</TableCell>
                       <TableCell>
-                        <Switch
+                        <CatalogSwitch
                           checked={entry.login_enabled}
                           // Patreon is link-only; api.auth refuses to enable it for sign-in.
                           disabled={
                             !isRoot || busy || entry.provider_type === 'patreon'
                           }
-                          onCheckedChange={(checked) =>
-                            void apply(entry, {
-                              login_enabled: checked === true,
-                            })
+                          onChange={(checked) =>
+                            void apply(entry, { login_enabled: checked })
                           }
-                          aria-label={`${label} sign-in allowed`}
+                          label={`${label} sign-in allowed`}
+                          override={override}
                         />
                       </TableCell>
                       <TableCell>
-                        <Switch
+                        <CatalogSwitch
                           checked={entry.link_enabled}
                           disabled={!isRoot || busy}
-                          onCheckedChange={(checked) =>
-                            void apply(entry, {
-                              link_enabled: checked === true,
-                            })
+                          onChange={(checked) =>
+                            void apply(entry, { link_enabled: checked })
                           }
-                          aria-label={`${label} account linking allowed`}
+                          label={`${label} account linking allowed`}
+                          override={override}
                         />
                       </TableCell>
                       <TableCell className="pr-5 text-right tabular-nums">

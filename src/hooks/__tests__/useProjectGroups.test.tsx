@@ -38,6 +38,26 @@ describe('useProjectGroups', () => {
     );
     expect(result.current.total).toBe(1);
   });
+
+  it('lists in display order and can leave out each project’s default group', async () => {
+    const list = vi
+      .spyOn(projectGroupService, 'listProjectGroups')
+      .mockResolvedValue({ projectGroups: [], total: 0 });
+    const { result } = renderHook(() => useProjectGroups());
+    await waitFor(() =>
+      expect(list).toHaveBeenCalledWith(
+        expect.objectContaining({ sort_by: 'name', sort_order: 'asc' })
+      )
+    );
+
+    act(() => result.current.setDefaultGroups('exclude'));
+
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ default_groups: 'exclude', offset: 0 })
+      )
+    );
+  });
 });
 
 describe('useProjectGroupDetails', () => {
@@ -113,11 +133,38 @@ describe('useProjectCandidates', () => {
 
     rerender({ enabled: true });
     await waitFor(() => expect(result.current.projects).toHaveLength(1));
-    expect(get).toHaveBeenCalledWith({ limit: 500, search: 'on' });
+    expect(get).toHaveBeenCalledWith({
+      limit: 500,
+      search: 'on',
+      sort_by: 'name',
+    });
+    expect(result.current.total).toBe(1);
     expect(result.current.projects[0]).toEqual({
       project_hash: 'proj-1',
       project_name: 'One',
       project_description: null,
     });
+  });
+
+  it('reports every match when the list was cut at 500', async () => {
+    vi.spyOn(projectService, 'getProjects').mockResolvedValue({
+      success: true,
+      projects: [
+        {
+          project_hash: 'proj-1',
+          project_name: 'One',
+          project_description: null,
+          access_level: 'admin_access',
+          access_through: 'admin_access',
+        },
+      ],
+      pagination: { limit: 500, offset: 0, total: 640, has_more: true },
+      user_access_level: 'admin',
+    });
+
+    const { result } = renderHook(() => useProjectCandidates('', true));
+
+    await waitFor(() => expect(result.current.total).toBe(640));
+    expect(result.current.projects).toHaveLength(1);
   });
 });

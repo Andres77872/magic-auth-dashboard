@@ -3,6 +3,7 @@ import { groupService } from '@/services/group.service';
 import { useAsyncData } from '@/hooks/useAsyncData';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import type {
+  DefaultGroupsFilter,
   GroupFormData,
   GroupSortField,
   UpdatedGroup,
@@ -25,15 +26,25 @@ export interface GroupListQuery {
   search: string;
   sort: GroupListSort;
   setSort: (sort: GroupListSort) => void;
+  /** Whether the groups each project gets on creation are listed (`default_groups`). */
+  defaultGroups: DefaultGroupsFilter;
+  setDefaultGroups: (filter: DefaultGroupsFilter) => void;
   offset: number;
   setOffset: (offset: number) => void;
   limit: number;
   setLimit: (limit: number) => void;
 }
 
+/** Groups in display order: a project's default groups under its name. */
+export const GROUP_LIST_DEFAULT_SORT: GroupListSort = {
+  field: 'name',
+  order: 'asc',
+};
+
 /**
- * Search/sort/pagination state shared by the group lists. Changing the search,
- * sort or page size returns to the first page.
+ * Search/filter/sort/pagination state shared by the group lists. Changing the
+ * search, the default-groups filter, the sort or the page size returns to the
+ * first page.
  */
 export function useGroupListQuery(
   initialLimit: number,
@@ -45,6 +56,8 @@ export function useGroupListQuery(
     GROUP_SEARCH_DEBOUNCE_MS
   );
   const [sort, setSortState] = useState(initialSort);
+  const [defaultGroups, setDefaultGroupsState] =
+    useState<DefaultGroupsFilter>('include');
   const [limit, setLimitState] = useState(initialLimit);
   // The offset belongs to the search it was chosen for; a new search starts at 0.
   const [page, setPage] = useState({ search, offset: 0 });
@@ -57,6 +70,13 @@ export function useGroupListQuery(
   const setSort = useCallback(
     (next: GroupListSort) => {
       setSortState(next);
+      setPage({ search, offset: 0 });
+    },
+    [search]
+  );
+  const setDefaultGroups = useCallback(
+    (next: DefaultGroupsFilter) => {
+      setDefaultGroupsState(next);
       setPage({ search, offset: 0 });
     },
     [search]
@@ -75,6 +95,8 @@ export function useGroupListQuery(
     search,
     sort,
     setSort,
+    defaultGroups,
+    setDefaultGroups,
     offset,
     setOffset,
     limit,
@@ -90,10 +112,7 @@ export interface UseGroupsOptions {
 
 export interface UseGroupsReturn extends GroupListQuery {
   groups: UserGroup[];
-  /**
-   * Total active groups, or `undefined` while a search is active: the backend
-   * count ignores `search`, so it can't describe the matches.
-   */
+  /** Groups matching the search and filter across every page. */
   total: number | undefined;
   isLoading: boolean;
   isRefreshing: boolean;
@@ -106,11 +125,8 @@ export function useGroups({
   limit: initialLimit = 25,
   enabled = true,
 }: UseGroupsOptions = {}): UseGroupsReturn {
-  const query = useGroupListQuery(initialLimit, {
-    field: 'group_name',
-    order: 'asc',
-  });
-  const { search, sort, offset, limit } = query;
+  const query = useGroupListQuery(initialLimit, GROUP_LIST_DEFAULT_SORT);
+  const { search, sort, defaultGroups, offset, limit } = query;
 
   const fetcher = useCallback(
     () =>
@@ -120,8 +136,9 @@ export function useGroups({
         search: search || undefined,
         sort_by: sort.field,
         sort_order: sort.order,
+        default_groups: defaultGroups === 'include' ? undefined : defaultGroups,
       }),
-    [limit, offset, search, sort.field, sort.order]
+    [limit, offset, search, sort.field, sort.order, defaultGroups]
   );
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
@@ -131,7 +148,7 @@ export function useGroups({
   return {
     ...query,
     groups: data?.groups ?? [],
-    total: search || data?.total == null ? undefined : data.total,
+    total: data?.total ?? undefined,
     isLoading,
     isRefreshing,
     error,

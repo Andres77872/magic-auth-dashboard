@@ -16,14 +16,17 @@ import { ProjectFormModal } from '@/components/features/projects/ProjectFormModa
 import { DeleteProjectDialog } from '@/components/features/projects/DeleteProjectDialog';
 import { useProjects, type ProjectSortKey } from '@/hooks/useProjects';
 import { useUserType } from '@/hooks/useUserType';
-import { PROJECT_LIST_MAX_LIMIT } from '@/services/project.service';
-import { formatCount, formatNumber } from '@/utils/formatters';
+import { formatCount, formatDate } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
 import { cn } from '@/lib/utils';
 import type { ProjectSummary } from '@/types/project.types';
 
 const PAGE_SIZES = [25, 50, 100];
-const SORT_KEYS: readonly ProjectSortKey[] = ['project_name', 'access_level'];
+/** Sortable columns and the `GET /projects` field each one sorts by. */
+const SORT_FIELDS: Record<string, ProjectSortKey> = {
+  project_name: 'name',
+  created_at: 'created_at',
+};
 
 function projectPath(projectHash: string): string {
   return `${ROUTES.PROJECTS}/${encodeURIComponent(projectHash)}`;
@@ -43,11 +46,9 @@ export function ProjectListPage(): React.JSX.Element {
     1,
     Number.parseInt(searchParams.get('page') ?? '1', 10) || 1
   );
-  const requestedOffset = (page - 1) * limit;
+  const offset = (page - 1) * limit;
   const [sortKey, sortDir] = (searchParams.get('sort') ?? '').split(':');
-  const sortBy = (SORT_KEYS as readonly string[]).includes(sortKey)
-    ? (sortKey as ProjectSortKey)
-    : 'project_name';
+  const sortBy = SORT_FIELDS[sortKey] ?? 'name';
   const sortOrder = sortDir === 'desc' ? 'desc' : 'asc';
 
   const updateParams = useCallback(
@@ -84,23 +85,24 @@ export function ProjectListPage(): React.JSX.Element {
     return () => window.clearTimeout(id);
   }, [searchInput, query, updateParams]);
 
-  const {
-    projects,
-    offset,
-    total,
-    truncated,
-    isLoading,
-    isRefreshing,
-    error,
-    refetch,
-  } = useProjects({
-    search: query,
-    offset: requestedOffset,
-    limit,
-    sortBy,
-    sortOrder,
-  });
+  const { projects, total, hasMore, isLoading, isRefreshing, error, refetch } =
+    useProjects({
+      search: query,
+      offset,
+      limit,
+      sortBy,
+      sortOrder,
+    });
   const refresh = useCallback(() => void refetch(), [refetch]);
+
+  // A page past the end (a deletion emptied it, or an old link): go to the last page.
+  const pastTheEnd =
+    !isLoading && !error && projects.length === 0 && offset > 0 && total > 0;
+  useEffect(() => {
+    if (!pastTheEnd) return;
+    const lastPage = Math.ceil(total / limit);
+    updateParams({ page: lastPage > 1 ? String(lastPage) : null }, false);
+  }, [pastTheEnd, total, limit, updateParams]);
 
   // The dialog keeps its last mode while it animates closed.
   const [form, setForm] = useState<{
@@ -138,9 +140,21 @@ export function ProjectListPage(): React.JSX.Element {
         ),
       },
       {
+        key: 'created_at',
+        header: 'Created',
+        sortable: true,
+        width: '130px',
+        hideOnMobile: true,
+        render: (_value, project) => (
+          <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {formatDate(project.created_at)}
+          </span>
+        ),
+      },
+      {
+        // Every row shares the caller's access level, so it is not sortable.
         key: 'access_level',
         header: 'Your access',
-        sortable: true,
         width: '150px',
         render: (_value, project) => (
           <ProjectAccessBadge accessLevel={project.access_level} />
@@ -173,9 +187,6 @@ export function ProjectListPage(): React.JSX.Element {
           : isRoot
             ? formatCount(total, 'project')
             : `${formatCount(total, 'project')} you administer`,
-        truncated
-          ? `showing the first ${formatNumber(PROJECT_LIST_MAX_LIMIT)}`
-          : null,
         isRoot ? null : 'New projects are created by root users',
       ]
         .filter(Boolean)
@@ -231,7 +242,7 @@ export function ProjectListPage(): React.JSX.Element {
             showSearch
             searchValue={searchInput}
             onSearchChange={setSearchInput}
-            searchPlaceholder="Search by name or description"
+            searchPlaceholder="Search by name, description or project hash"
             onSort={(key, direction) =>
               updateParams({ sort: `${String(key)}:${direction}` })
             }
@@ -250,7 +261,7 @@ export function ProjectListPage(): React.JSX.Element {
             }
             emptyDescription={
               query
-                ? 'Try a different name or description.'
+                ? 'Every word must appear in the name, description or hash. Try fewer words.'
                 : isRoot
                   ? 'Create a project for each application your users sign in to.'
                   : 'A root user makes you a project administrator by adding you to its admin group.'
@@ -277,6 +288,7 @@ export function ProjectListPage(): React.JSX.Element {
             limit={limit}
             pageCount={projects.length}
             total={total}
+            hasMore={hasMore}
             onOffsetChange={(nextOffset) =>
               updateParams(
                 { page: String(Math.floor(nextOffset / limit) + 1) },
@@ -289,13 +301,6 @@ export function ProjectListPage(): React.JSX.Element {
             }
             itemLabel="projects"
           />
-          {truncated && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              The API returns at most {formatNumber(PROJECT_LIST_MAX_LIMIT)}{' '}
-              projects per request, so some may not be listed. Search by name to
-              find them.
-            </p>
-          )}
         </div>
       )}
 

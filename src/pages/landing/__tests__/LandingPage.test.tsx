@@ -49,6 +49,12 @@ describe('LandingPage', () => {
     }
   });
 
+  it('resets the tab title a console page may have left', () => {
+    document.title = 'Users · Magic Auth';
+    renderPage();
+    expect(document.title).toBe('Magic Auth');
+  });
+
   it('sends signed-out visitors to sign in', () => {
     renderPage();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(

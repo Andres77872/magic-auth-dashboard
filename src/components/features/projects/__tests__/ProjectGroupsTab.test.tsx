@@ -140,6 +140,87 @@ describe('ProjectGroupsTab', () => {
     );
   });
 
+  it('names groups after their project when api.auth says which one', async () => {
+    const crm = { project_hash: 'proj-1', project_name: 'CRM' };
+    const partner = { project_hash: 'proj-9', project_name: 'Partner portal' };
+    mocks.useProjectUserGroups.mockReturnValue({
+      userGroups: [
+        {
+          ...userGroup('admin_p1', 1),
+          scope_project: crm,
+          default_role: 'admin',
+        },
+        {
+          ...userGroup('user_research', 0),
+          scope_project: null,
+          default_role: null,
+        },
+      ],
+      total: 2,
+      isLoading: false,
+      isRefreshing: false,
+      error: null,
+      refetch: mocks.refetchUserGroups,
+    });
+    renderTab([
+      {
+        ...defaultGroup,
+        description: 'Default project group for p1',
+        scope_project: crm,
+        is_project_default: true,
+      },
+      {
+        group_hash: 'PG-9',
+        group_name: 'default_p9',
+        description: null,
+        scope_project: partner,
+        is_project_default: true,
+      },
+    ]);
+
+    expect(
+      screen.getByRole('link', { name: 'CRM · Administrators' })
+    ).toHaveAttribute('title', 'Stored name: admin_p1');
+    expect(screen.getByTitle('Created with CRM')).toHaveTextContent(
+      'Admin group'
+    );
+    // Looks like a default group, but api.auth says it is not one.
+    expect(
+      screen.getByRole('link', { name: 'user_research' })
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Default')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'CRM · Default' })).toHaveAttribute(
+      'href',
+      '/groups/project-groups/PG-1'
+    );
+    expect(
+      screen.getByText('Default project group for CRM')
+    ).toBeInTheDocument();
+
+    // Another project's default group is not this project's default group.
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Remove from Partner portal · Default',
+      })
+    );
+    let dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).queryByText(/would lose admin scope/)
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove from CRM · Default' })
+    );
+    dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(/This is the project’s default group/)
+    ).toBeInTheDocument();
+  });
+
   it('adds the project to project groups it is not in yet', async () => {
     const onChange = vi.fn().mockResolvedValue(undefined);
     mocks.addToProjectGroups.mockResolvedValue({ added: ['PG-2'], failed: [] });

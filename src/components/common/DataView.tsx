@@ -4,6 +4,7 @@ import { DataViewToolbar } from './DataViewToolbar';
 import { DataViewTableView } from './DataViewTableView';
 import { DataViewGridView } from './DataViewGridView';
 import { DataViewBulkActionsBar } from './DataViewBulkActionsBar';
+import { matchesSearch } from '@/utils/search-words';
 import type {
   DataViewProps,
   DataViewColumn,
@@ -203,24 +204,19 @@ export function DataView<T extends object>({
       return data;
     }
 
-    const searchLower = currentSearchValue.toLowerCase().trim();
-
+    // Every word must appear in one of the searched values, as the API searches.
     return data.filter((item) => {
-      if (searchKeys.length > 0) {
-        return searchKeys.some((key) => {
-          const value = item[key];
-          if (value == null) return false;
-          return String(value).toLowerCase().includes(searchLower);
-        });
-      }
-
-      return Object.values(item).some((value) => {
-        if (value == null) return false;
-        if (typeof value === 'string' || typeof value === 'number') {
-          return String(value).toLowerCase().includes(searchLower);
-        }
-        return false;
-      });
+      const values =
+        searchKeys.length > 0
+          ? searchKeys.map((key) => {
+              const value = item[key];
+              return value == null ? null : String(value);
+            })
+          : Object.values(item).filter(
+              (value): value is string | number =>
+                typeof value === 'string' || typeof value === 'number'
+            );
+      return matchesSearch(currentSearchValue, values);
     });
   }, [data, enableLocalSearch, currentSearchValue, searchKeys]);
 

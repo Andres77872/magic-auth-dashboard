@@ -200,6 +200,7 @@ export function RolesPanel({
         open={selected !== null}
         onOpenChange={(open) => !open && onSelect(null)}
         permissionGroups={permissionGroups.data ?? []}
+        permissionGroupsStatus={permissionGroups}
         canEdit={canEdit}
         onEdit={setEditing}
         onDelete={setDeleting}

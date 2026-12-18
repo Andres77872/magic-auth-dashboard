@@ -752,6 +752,7 @@ export function OAuthConnectionFormModal({
                   searchPlaceholder="Search projects"
                   isLoading={ownerOptions.isLoading}
                   error={ownerOptions.error}
+                  footnote={ownerOptions.footnote}
                   emptyText="No projects match"
                   clearable
                   disabled={saving}

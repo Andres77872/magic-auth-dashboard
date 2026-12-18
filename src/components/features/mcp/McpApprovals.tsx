@@ -18,6 +18,13 @@ export function McpApprovals({
   decide,
 }: Props): React.JSX.Element {
   const [review, setReview] = useState<McpApproval | null>(null);
+  // "Claude (client-id)" when the client has a name of its own.
+  const clientLabel = (clientId: string): string => {
+    const client = data.clients.find((c) => c.client_id === clientId);
+    return client && client.display_name !== clientId
+      ? `${client.display_name} (${clientId})`
+      : clientId;
+  };
   return (
     <Panel
       title="Pending changes"
@@ -50,7 +57,6 @@ export function McpApprovals({
         </p>
       )}
       {approvals.data?.map((item) => {
-        const client = data.clients.find((c) => c.client_id === item.client_id);
         const project = data.projects.find(
           (p) => p.project_hash === item.project_hash
         );
@@ -63,10 +69,8 @@ export function McpApprovals({
               {item.tool_name}
             </h3>
             <p className="break-all text-xs text-muted-foreground">
-              {client && client.display_name !== item.client_id
-                ? client.display_name + ' (' + item.client_id + ')'
-                : item.client_id}{' '}
-              · {project?.project_name ?? item.project_hash} · Expires{' '}
+              {clientLabel(item.client_id)} ·{' '}
+              {project?.project_name ?? item.project_hash} · Expires{' '}
               {new Date(item.expires_at * 1000).toLocaleTimeString()}
             </p>
             <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">
@@ -105,7 +109,7 @@ export function McpApprovals({
           confirmText="Approve once"
           message={
             'The client ' +
-            review.client_id +
+            clientLabel(review.client_id) +
             ' can repeat ' +
             review.tool_name +
             ' with these exact arguments until ' +

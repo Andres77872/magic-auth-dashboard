@@ -10,9 +10,8 @@ export interface TablePagerProps {
   /** Rows actually returned for this page. */
   pageCount: number;
   /**
-   * Total rows when the backend reports a trustworthy total. Leave undefined
-   * when it doesn't (several api.auth totals ignore `search`); the pager then
-   * shows "Showing 26–50" with previous/next only.
+   * Total rows, when the backend reports one. Leave undefined when it doesn't;
+   * the pager then shows "Showing 26–50" with previous/next only.
    */
   total?: number;
   /** Whether another page exists. Defaults to deriving it from `total`, else `pageCount === limit`. */

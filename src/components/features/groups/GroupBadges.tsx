@@ -2,30 +2,39 @@ import React from 'react';
 import { Lock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { isProjectAdminGroupName } from '@/utils/default-groups';
 import {
-  isDefaultProjectGroup,
-  isDefaultUserGroup,
-  isProjectAdminGroupName,
-} from '@/utils/default-groups';
+  isProjectDefaultProjectGroup,
+  isProjectDefaultUserGroup,
+  type ProjectGroupNaming,
+  type UserGroupNaming,
+} from '@/utils/group-display';
 
 export type GroupKind = 'user' | 'project';
 
+export type DefaultGroupBadgeProps =
+  | { kind: 'user'; group: UserGroupNaming }
+  | { kind: 'project'; group: ProjectGroupNaming };
+
 /** Quiet marker for groups api.auth creates with every project. Renders nothing for other groups. */
-export function DefaultGroupBadge({
-  kind,
-  name,
-}: {
-  kind: GroupKind;
-  name: string;
-}): React.JSX.Element | null {
+export function DefaultGroupBadge(
+  props: DefaultGroupBadgeProps
+): React.JSX.Element | null {
   const isDefault =
-    kind === 'user' ? isDefaultUserGroup(name) : isDefaultProjectGroup(name);
+    props.kind === 'user'
+      ? isProjectDefaultUserGroup(props.group)
+      : isProjectDefaultProjectGroup(props.group);
   if (!isDefault) return null;
+  const project = props.group.scope_project?.project_name;
   return (
     <Badge
       variant="secondary"
       size="sm"
-      title="Created automatically with a project"
+      title={
+        project
+          ? `Created automatically with ${project}`
+          : 'Created automatically with a project'
+      }
     >
       Project default
     </Badge>

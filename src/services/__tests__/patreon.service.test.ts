@@ -224,11 +224,15 @@ describe('patreonService', () => {
         },
       ],
     });
-    const items = await patreonService.getEntitlementHistory('usr aaa', 25);
+    const { items, hasMore } = await patreonService.getEntitlementHistory(
+      'usr aaa',
+      25
+    );
     expect(mockApi.get).toHaveBeenCalledWith(
       '/admin/patreon/entitlements/usr%20aaa/history',
       { limit: 25 }
     );
+    expect(hasMore).toBe(false);
     expect(items[0]).toMatchObject({
       historyId: 'peh-1',
       previousStatus: 'active',
@@ -236,6 +240,12 @@ describe('patreonService', () => {
       newPlanCode: 'free',
       observedAt: '2026-06-20T00:00:00Z',
     });
+  });
+
+  it('getEntitlementHistory() reports when older transitions exist', async () => {
+    mockApi.get.mockResolvedValue({ success: true, items: [], has_more: true });
+    const page = await patreonService.getEntitlementHistory('usr-aaa');
+    expect(page).toEqual({ items: [], hasMore: true });
   });
 
   it('getEntitlements() omits empty status from the query params', async () => {

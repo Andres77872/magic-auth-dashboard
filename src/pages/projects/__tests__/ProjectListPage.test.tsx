@@ -30,6 +30,7 @@ const crm: ProjectSummary = {
   project_hash: 'proj-crm',
   project_name: 'CRM',
   project_description: 'Sales pipeline',
+  created_at: '2026-03-04T09:41:00',
   access_level: 'admin_access',
   access_through: 'admin_access',
 };
@@ -39,9 +40,8 @@ function listState(
 ): UseProjectsReturn {
   return {
     projects: [crm],
-    offset: 0,
     total: 1,
-    truncated: false,
+    hasMore: false,
     isLoading: false,
     isRefreshing: false,
     error: null,
@@ -92,6 +92,7 @@ describe('ProjectListPage', () => {
     );
     expect(screen.getByText('Sales pipeline')).toBeInTheDocument();
     expect(screen.getByText('Admin access')).toBeInTheDocument();
+    expect(screen.getByText('Mar 4, 2026')).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /create project/i })
     ).toBeInTheDocument();
@@ -112,22 +113,52 @@ describe('ProjectListPage', () => {
   });
 
   it('reads page, size, search and sort from the URL', () => {
-    renderPage('/projects?q=crm&page=3&limit=50&sort=access_level:desc');
+    renderPage('/projects?q=crm&page=3&limit=50&sort=created_at:desc');
 
     expect(mocks.useProjects).toHaveBeenCalledWith({
       search: 'crm',
       offset: 100,
       limit: 50,
-      sortBy: 'access_level',
+      sortBy: 'created_at',
       sortOrder: 'desc',
     });
+  });
+
+  it('sorts by name when the URL names a column the API cannot sort', () => {
+    renderPage('/projects?sort=access_level:desc');
+
+    expect(mocks.useProjects).toHaveBeenCalledWith(
+      expect.objectContaining({ sortBy: 'name', sortOrder: 'desc' })
+    );
+  });
+
+  it('shows the total of every match and pages with has_more', () => {
+    mocks.useProjects.mockReturnValue(listState({ total: 60, hasMore: true }));
+    renderPage('/projects?q=crm');
+
+    expect(screen.getByText('60 projects matching “crm”')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1–1 of 60 projects/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
+  });
+
+  it('moves to the last page when the requested page is past the end', async () => {
+    mocks.useProjects.mockReturnValue(listState({ projects: [], total: 30 }));
+    renderPage('/projects?page=9');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/projects?page=2'
+      )
+    );
   });
 
   it('debounces the search into the URL and resets the page', async () => {
     renderPage('/projects?page=2');
 
     fireEvent.change(
-      screen.getByPlaceholderText('Search by name or description'),
+      screen.getByPlaceholderText(
+        'Search by name, description or project hash'
+      ),
       { target: { value: 'billing' } }
     );
 
@@ -146,18 +177,6 @@ describe('ProjectListPage', () => {
     await waitFor(() =>
       expect(screen.getByTestId('details')).toBeInTheDocument()
     );
-  });
-
-  it('says when the API window may hide projects', () => {
-    mocks.useProjects.mockReturnValue(
-      listState({ total: 500, truncated: true })
-    );
-    renderPage();
-
-    expect(screen.getByText(/showing the first 500/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/at most 500 projects per request/)
-    ).toBeInTheDocument();
   });
 
   it('shows a retryable error when nothing could be loaded', () => {

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { UserTypeBadge } from '@/components/common/UserTypeBadge';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import {
+  MEMBER_CANDIDATES_LIMIT,
   useGroupMemberActions,
   useMemberCandidates,
 } from '@/hooks/useGroupMemberActions';
@@ -34,7 +35,7 @@ export function AddMembersModal({
 }: AddMembersModalProps): React.JSX.Element {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search.trim());
-  const { candidates, isLoading, isRefreshing, error, refetch } =
+  const { candidates, total, isLoading, isRefreshing, error, refetch } =
     useMemberCandidates(debouncedSearch, true);
   const { addMembers } = useGroupMemberActions(groupHash);
 
@@ -71,7 +72,7 @@ export function AddMembersModal({
       onRetry={() => void refetch()}
       searchValue={search}
       onSearchChange={setSearch}
-      searchPlaceholder="Search users by name or email"
+      searchPlaceholder="Search users by username, email or user hash"
       emptyMessage="No users found."
       noun={['user', 'users']}
       maxSelection={BULK_MEMBERS_MAX}
@@ -81,7 +82,11 @@ export function AddMembersModal({
           : `Add ${formatNumber(count)} ${pluralize(count, 'member')}`
       }
       onConfirm={handleConfirm}
-      footnote="Shows the first 50 matches. Adding someone who is already a member keeps them in the group."
+      footnote={
+        total > candidates.length
+          ? `Showing the first ${formatNumber(MEMBER_CANDIDATES_LIMIT)} of ${formatNumber(total)} matching users; type more of a name to narrow the list. Adding someone who is already a member keeps them in the group.`
+          : 'Adding someone who is already a member keeps them in the group.'
+      }
     />
   );
 }

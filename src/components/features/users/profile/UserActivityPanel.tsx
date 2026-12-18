@@ -1,19 +1,28 @@
 import React, { useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { History } from 'lucide-react';
+import { ArrowRight, History } from 'lucide-react';
 import { ActivityIcon, EmptyState, Panel } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAsyncData } from '@/hooks';
 import { auditService } from '@/services/audit.service';
 import { getActivityLabel, getActivitySummary } from '@/utils/activity';
-import { formatDateTime, formatRelativeTime } from '@/utils/formatters';
+import { userActivityLogUrl } from '@/utils/audit-links';
+import {
+  formatDateTime,
+  formatNumber,
+  formatRelativeTime,
+} from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
 import type { User } from '@/types/auth.types';
 
 interface UserActivityPanelProps {
   user: User;
 }
+
+/** Entries shown here; the audit log link has the rest. */
+const RECENT_LIMIT = 25;
+const RECENT_DAYS = 90;
 
 /**
  * Recent activity performed by this user. The activity filter takes the
@@ -27,8 +36,8 @@ export function UserActivityPanel({
     () =>
       auditService.getActivityLogs({
         user_id: internalId,
-        limit: 25,
-        days: 90,
+        limit: RECENT_LIMIT,
+        days: RECENT_DAYS,
       }),
     [internalId]
   );
@@ -36,11 +45,25 @@ export function UserActivityPanel({
     enabled: Boolean(internalId),
   });
   const items = activity.data?.activities ?? [];
+  const total = activity.data?.pagination.total ?? items.length;
+  const logUrl = internalId
+    ? userActivityLogUrl(internalId, user.username, RECENT_DAYS)
+    : null;
 
   return (
     <Panel
       title="Recent activity"
-      description="Actions performed by this user in the last 90 days"
+      description={`Actions performed by this user in the last ${RECENT_DAYS} days`}
+      actions={
+        logUrl && (
+          <Link
+            to={logUrl}
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary no-underline hover:underline"
+          >
+            Audit log <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        )
+      }
       padding="none"
     >
       {!internalId ? (
@@ -116,6 +139,21 @@ export function UserActivityPanel({
           })}
         </ul>
       )}
+      {logUrl &&
+        !activity.isLoading &&
+        !activity.error &&
+        total > items.length && (
+          <p className="m-0 border-t border-border px-5 py-2.5 text-xs text-muted-foreground">
+            Showing the latest {formatNumber(items.length)} of{' '}
+            {formatNumber(total)} actions.{' '}
+            <Link
+              to={logUrl}
+              className="text-primary no-underline hover:underline"
+            >
+              See them all in the audit log
+            </Link>
+          </p>
+        )}
     </Panel>
   );
 }

@@ -8,7 +8,7 @@
 
 import type { PaginationResponse } from './api.types';
 import type { UserType } from './auth.types';
-import type { UserGroup } from './group.types';
+import type { ProjectGroupProjectFields, UserGroup } from './group.types';
 
 /** How the caller reaches a project (`ProjectAccessInfo.access_level`). */
 export type ProjectAccessLevel = 'admin_access' | 'group_access';
@@ -22,22 +22,35 @@ export interface ProjectSummary {
   project_hash: string;
   project_name: string;
   project_description: string | null;
+  /** When the project was created. Older API versions omit it. */
+  created_at?: string | null;
   access_level: ProjectAccessLevel;
   /** `admin_access` or `user_group`. */
   access_through: string;
 }
 
+/** `GET /projects` sort fields. */
+export type ProjectListSortField = 'name' | 'created_at';
+
 export interface ProjectListParams {
   /** 1–500; api.auth defaults to 10. */
   limit?: number;
   offset?: number;
-  /** Case-insensitive substring on name or description. Whitespace-only values are rejected by the API. */
+  /**
+   * Words (up to 8, 200 characters at most). Each must appear in the name,
+   * description or project hash; `%` and `_` are literal.
+   */
   search?: string;
+  /** Omitted: newest first for root callers without a search, by name otherwise. */
+  sort_by?: ProjectListSortField;
+  /** Omitted: `desc` for `created_at`, `asc` for `name`. */
+  sort_order?: 'asc' | 'desc';
 }
 
 /**
- * `GET /projects`. For root callers `pagination.total` is only the length of
- * the returned page and `has_more` is always `false`; for admins both are real.
+ * `GET /projects`. `pagination.total` counts every project matching the
+ * search that the caller can see, and `has_more` says whether another page
+ * follows. Ties in the order fall back to the project id, so pages never overlap.
  */
 export interface ProjectListResponse {
   success: boolean;
@@ -68,8 +81,11 @@ export interface ProjectUserAccess {
   user_groups: string[];
 }
 
-/** A project group that contains the project. */
-export interface ProjectGroupInfo {
+/**
+ * A project group that contains the project. `scope_project` names another
+ * project only for callers who administer it.
+ */
+export interface ProjectGroupInfo extends ProjectGroupProjectFields {
   group_hash: string;
   group_name: string;
   description: string | null;

@@ -20,7 +20,12 @@ export interface AdminDashboardStats {
     projects: number;
     user_groups: number;
     project_groups: number;
-    /** Live access-token sessions in Redis (each lives ~15 minutes). */
+    /**
+     * Unexpired access tokens (`session:*` keys in Redis, which live as long
+     * as the token: `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` in api.auth, 15 by
+     * default), not sign-in sessions: an idle session has none until it
+     * refreshes.
+     */
     active_sessions: number;
     recent_activities: number;
   };

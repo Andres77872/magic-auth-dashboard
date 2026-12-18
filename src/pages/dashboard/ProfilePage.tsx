@@ -23,6 +23,7 @@ import {
   formatRelativeTime,
 } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
+import { NO_VERIFIED_EMAIL, emailOrFallback } from '@/utils/user-display';
 import type { PermissionSource } from '@/types/permission-assignments.types';
 
 const SOURCE_LABELS: Record<
@@ -119,7 +120,7 @@ export function ProfilePage(): React.JSX.Element {
         subtitle={
           user ? (
             <>
-              {user.email || 'No contact email'} · Joined{' '}
+              {emailOrFallback(user.email)} · Joined{' '}
               {formatDate(user.created_at)} ·{' '}
               {user.last_login
                 ? `Last signed in ${formatRelativeTime(user.last_login)}`
@@ -152,7 +153,9 @@ export function ProfilePage(): React.JSX.Element {
                   {
                     label: 'Contact email',
                     value: user.email || (
-                      <span className="text-muted-foreground">Not set</span>
+                      <span className="text-muted-foreground">
+                        {NO_VERIFIED_EMAIL}
+                      </span>
                     ),
                   },
                   { label: 'Created', value: formatDateTime(user.created_at) },

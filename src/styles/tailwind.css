@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+/* Geist is loaded by a <link> in index.html, not an @import here: an @import
+   is only discovered after this stylesheet downloads, delaying the fonts. */
 @import 'tailwindcss';
 
 /* Radix enter/exit animation utilities (animate-in, fade-in-0, zoom-in-95,

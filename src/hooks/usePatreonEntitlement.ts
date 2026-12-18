@@ -2,7 +2,9 @@
  * usePatreonEntitlement
  *
  * ROOT-only detail hook for a single user's Patreon entitlement. Only fetches
- * when a non-null userHash is supplied (used by the detail drawer).
+ * when a non-null userHash is supplied (used by the detail drawer). Results
+ * are kept per user hash, so switching users never shows the previous user's
+ * entitlement, even when the new read fails.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -16,26 +18,42 @@ interface UsePatreonEntitlementReturn {
   refetch: () => Promise<void>;
 }
 
+interface LoadedEntitlement {
+  userHash: string;
+  detail: PatreonEntitlementDetail | null;
+  error: string | null;
+}
+
+async function readEntitlement(userHash: string): Promise<LoadedEntitlement> {
+  try {
+    return {
+      userHash,
+      detail: await patreonService.getEntitlement(userHash),
+      error: null,
+    };
+  } catch (err) {
+    return {
+      userHash,
+      detail: null,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Failed to load entitlement detail',
+    };
+  }
+}
+
 export function usePatreonEntitlement(
   userHash: string | null
 ): UsePatreonEntitlementReturn {
-  const [detail, setDetail] = useState<PatreonEntitlementDetail | null>(null);
+  const [loaded, setLoaded] = useState<LoadedEntitlement | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
     if (!userHash) return;
     setIsLoading(true);
-    setError(null);
-    try {
-      setDetail(await patreonService.getEntitlement(userHash));
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to load entitlement detail'
-      );
-    } finally {
-      setIsLoading(false);
-    }
+    setLoaded(await readEntitlement(userHash));
+    setIsLoading(false);
   }, [userHash]);
 
   useEffect(() => {
@@ -45,27 +63,24 @@ export function usePatreonEntitlement(
     // performs no synchronous setState.
     void (async (): Promise<void> => {
       setIsLoading(true);
-      setError(null);
-      try {
-        const data = await patreonService.getEntitlement(userHash);
-        if (active) setDetail(data);
-      } catch (err) {
-        if (active)
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load entitlement detail'
-          );
-      } finally {
-        if (active) setIsLoading(false);
-      }
+      const result = await readEntitlement(userHash);
+      if (!active) return;
+      setLoaded(result);
+      setIsLoading(false);
     })();
     return (): void => {
       active = false;
     };
   }, [userHash]);
 
-  return { detail, isLoading, error, refetch };
+  const current = loaded && loaded.userHash === userHash ? loaded : null;
+  return {
+    detail: current?.detail ?? null,
+    // Until this user's first answer arrives, the drawer is loading rather than empty.
+    isLoading: isLoading || (userHash !== null && current === null),
+    error: current?.error ?? null,
+    refetch,
+  };
 }
 
 export default usePatreonEntitlement;

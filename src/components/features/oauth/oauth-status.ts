@@ -272,6 +272,23 @@ export function isCatalogDrift(entry: OAuthProviderCatalogEntry): boolean {
   );
 }
 
+/**
+ * Why a provider type's catalog sign-in / linking switches have no effect right
+ * now, or `null` when they apply. Both switches are ANDed with the general
+ * switches: OAuth for the whole deployment (`OAUTH_ENABLED`) and the type's
+ * status, which serves bindings only while `enabled` or `degraded`. A switch
+ * left on under a disabled type keeps its value for when the type returns.
+ */
+export function catalogSwitchOverride(
+  status: OAuthProviderCatalogEntry['status'],
+  oauthEnabled: boolean | null
+): string | null {
+  if (oauthEnabled === false) return 'Off: OAuth is off for this deployment';
+  if (status === 'disabled') return 'Off while the provider is disabled';
+  if (status === 'archived') return 'Off while the provider is archived';
+  return null;
+}
+
 // --- connection keys ------------------------------------------------------------------------
 
 /**

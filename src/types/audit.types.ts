@@ -178,7 +178,10 @@ export interface SecurityEvent {
   activityName: string | null;
 }
 
-/** Counts over the RETURNED events (after `limit`), not over the whole period. */
+/**
+ * Counts of every matching event in the period, not only the returned ones:
+ * `total` above `events.length` means older events were left out.
+ */
 export interface SecuritySummary {
   total: number;
   bySource: Record<SecurityEventSource, number>;

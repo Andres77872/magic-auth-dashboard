@@ -2,9 +2,10 @@
  * Searchable multi-select dialog that runs one API call per selected project
  * (attach to a billing group, bind to an OAuth connection, …).
  *
- * - Loads the caller's projects (`GET /projects`, up to 500 per request; the
- *   endpoint defaults to 10) with a debounced server-side search and an instant
- *   client-side filter between keystrokes.
+ * - Loads the caller's projects by name (`GET /projects`, up to 500 per
+ *   request; the endpoint defaults to 10) with a debounced server-side search
+ *   and an instant client-side filter between keystrokes. Both match words
+ *   (each in the name, description or hash); only the latest response is kept.
  * - Runs the action sequentially and marks each row as done, conflict or failed.
  * - Stays open when anything did not succeed so the row badges explain why;
  *   closes itself after a fully successful run.
@@ -35,6 +36,8 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { projectService } from '@/services/project.service';
+import { formatNumber } from '@/utils/formatters';
+import { matchesSearch } from '@/utils/search-words';
 import { cn } from '@/lib/utils';
 
 /** `GET /projects` accepts at most 500 rows per page. */
@@ -107,6 +110,9 @@ export function ProjectBatchPickerDialog({
   onLoadError,
 }: ProjectBatchPickerDialogProps): React.JSX.Element {
   const [projects, setProjects] = useState<PickerProject[]>([]);
+  /** Every project matching the last search; more than `projects` when the page was cut. */
+  const [matchTotal, setMatchTotal] = useState(0);
+  const latestRequest = useRef(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [rowStatus, setRowStatus] = useState<
     Record<string, ProjectBatchRowResult>
@@ -140,12 +146,16 @@ export function ProjectBatchPickerDialog({
   }
 
   const fetchProjects = useCallback(async (search: string): Promise<void> => {
+    // A slower response to an older search must not replace a newer one.
+    const request = ++latestRequest.current;
     setIsLoading(true);
     try {
       const response = await projectService.getProjects({
         limit: PROJECT_PICKER_PAGE_SIZE,
         search: search || undefined,
+        sort_by: 'name',
       });
+      if (request !== latestRequest.current) return;
       setProjects(
         response.projects.map((project) => ({
           project_hash: project.project_hash,
@@ -153,13 +163,17 @@ export function ProjectBatchPickerDialog({
           project_description: project.project_description,
         }))
       );
+      setMatchTotal(
+        Math.max(response.pagination?.total ?? 0, response.projects.length)
+      );
       setLoadError(null);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       const message = err instanceof Error ? err.message : 'Please try again.';
       setLoadError(message);
       onLoadErrorRef.current?.(message);
     } finally {
-      setIsLoading(false);
+      if (request === latestRequest.current) setIsLoading(false);
     }
   }, []);
 
@@ -172,16 +186,19 @@ export function ProjectBatchPickerDialog({
     return () => window.clearTimeout(handle);
   }, [isOpen, searchTerm, fetchProjects]);
 
-  const visibleProjects = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase();
-    return projects.filter(
-      (project) =>
-        !excluded.has(project.project_hash) &&
-        (!term ||
-          project.project_name.toLowerCase().includes(term) ||
-          (project.project_description?.toLowerCase().includes(term) ?? false))
-    );
-  }, [projects, excluded, searchTerm]);
+  const visibleProjects = useMemo(
+    () =>
+      projects.filter(
+        (project) =>
+          !excluded.has(project.project_hash) &&
+          matchesSearch(searchTerm, [
+            project.project_name,
+            project.project_description,
+            project.project_hash,
+          ])
+      ),
+    [projects, excluded, searchTerm]
+  );
 
   const toggle = (hash: string): void => {
     setSelected((previous) =>
@@ -217,7 +234,7 @@ export function ProjectBatchPickerDialog({
     if (summary.conflict === 0 && summary.failed === 0) onClose();
   };
 
-  const reachedPageLimit = projects.length >= PROJECT_PICKER_PAGE_SIZE;
+  const moreMatches = matchTotal > projects.length;
 
   return (
     <Dialog
@@ -235,7 +252,7 @@ export function ProjectBatchPickerDialog({
 
           <Input
             type="search"
-            placeholder="Search projects by name"
+            placeholder="Search projects by name, description or hash"
             aria-label="Search projects"
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
@@ -307,7 +324,9 @@ export function ProjectBatchPickerDialog({
                     : 'No projects to add'
                 }
                 description={
-                  searchTerm ? 'Try a different name.' : emptyDescription
+                  searchTerm
+                    ? 'Every word must appear in the name, description or hash.'
+                    : emptyDescription
                 }
                 size="sm"
               />
@@ -363,10 +382,11 @@ export function ProjectBatchPickerDialog({
             )}
           </div>
 
-          {reachedPageLimit && (
+          {moreMatches && (
             <p className="m-0 text-xs text-muted-foreground">
-              Showing the first {PROJECT_PICKER_PAGE_SIZE} projects. Search to
-              find others.
+              Showing the first {formatNumber(projects.length)} of{' '}
+              {formatNumber(matchTotal)} matching projects. Search to find
+              others.
             </p>
           )}
         </div>

@@ -3,7 +3,11 @@ import { projectGroupService } from '@/services/project-group.service';
 import { runGroupBatch } from '@/services/group.service';
 import { projectService } from '@/services/project.service';
 import { useAsyncData } from '@/hooks/useAsyncData';
-import { useGroupListQuery, type GroupListQuery } from '@/hooks/useGroups';
+import {
+  GROUP_LIST_DEFAULT_SORT,
+  useGroupListQuery,
+  type GroupListQuery,
+} from '@/hooks/useGroups';
 import type {
   AssignedProject,
   GroupBatchResult,
@@ -21,7 +25,7 @@ export interface UseProjectGroupsOptions {
 
 export interface UseProjectGroupsReturn extends GroupListQuery {
   projectGroups: ProjectGroup[];
-  /** Matching groups; the backend applies `search` to this count. */
+  /** Groups matching the search and filter across every page. */
   total: number | undefined;
   isLoading: boolean;
   isRefreshing: boolean;
@@ -34,11 +38,8 @@ export function useProjectGroups({
   limit: initialLimit = 25,
   enabled = true,
 }: UseProjectGroupsOptions = {}): UseProjectGroupsReturn {
-  const query = useGroupListQuery(initialLimit, {
-    field: 'group_name',
-    order: 'asc',
-  });
-  const { search, sort, offset, limit } = query;
+  const query = useGroupListQuery(initialLimit, GROUP_LIST_DEFAULT_SORT);
+  const { search, sort, defaultGroups, offset, limit } = query;
 
   const fetcher = useCallback(
     () =>
@@ -48,8 +49,9 @@ export function useProjectGroups({
         search: search || undefined,
         sort_by: sort.field,
         sort_order: sort.order,
+        default_groups: defaultGroups === 'include' ? undefined : defaultGroups,
       }),
-    [limit, offset, search, sort.field, sort.order]
+    [limit, offset, search, sort.field, sort.order, defaultGroups]
   );
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
@@ -145,6 +147,8 @@ export function useProjectGroupDetails(
 
 export interface UseProjectCandidatesReturn {
   projects: AssignedProject[];
+  /** Every project matching the search; more than `projects` when the list was cut at 500. */
+  total: number;
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
@@ -152,33 +156,49 @@ export interface UseProjectCandidatesReturn {
 }
 
 /**
- * Projects the operator can see (`GET /projects`, up to 500), for adding to a
- * project group. Root sees every active project; admins only their assigned ones.
+ * Projects the operator can see (`GET /projects`, the first 500 by name), for
+ * adding to a project group. Root sees every active project; admins only their
+ * assigned ones.
  */
 export function useProjectCandidates(
   search: string,
   enabled: boolean
 ): UseProjectCandidatesReturn {
-  const fetcher = useCallback(async (): Promise<AssignedProject[]> => {
+  const fetcher = useCallback(async (): Promise<{
+    projects: AssignedProject[];
+    total: number;
+  }> => {
     const res = await projectService.getProjects({
       limit: 500,
       search: search.trim() || undefined,
+      sort_by: 'name',
     });
     if (!Array.isArray(res.projects))
       throw new Error(
         'Unexpected response from the server while loading projects.'
       );
-    return res.projects.map((project) => ({
+    const projects = res.projects.map((project) => ({
       project_hash: project.project_hash,
       project_name: project.project_name,
       project_description: project.project_description ?? null,
     }));
+    return {
+      projects,
+      total: Math.max(res.pagination?.total ?? 0, projects.length),
+    };
   }, [search]);
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
     { enabled }
   );
-  return { projects: data ?? [], isLoading, isRefreshing, error, refetch };
+  return {
+    projects: data?.projects ?? [],
+    total: data?.total ?? 0,
+    isLoading,
+    isRefreshing,
+    error,
+    refetch,
+  };
 }
 
 export default useProjectGroups;

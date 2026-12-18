@@ -253,6 +253,8 @@ export interface RawPatreonHistoryResponse {
   success?: boolean;
   user_hash?: string;
   items?: RawPatreonHistoryItem[];
+  /** Older transitions exist beyond `items` (absent on servers that predate it). */
+  has_more?: boolean;
 }
 
 export interface PatreonHistoryItem {
@@ -267,6 +269,12 @@ export interface PatreonHistoryItem {
   reason: string;
   syncSource: string;
   observedAt: string | null;
+}
+
+/** The newest transitions of one user, and whether older ones exist. */
+export interface PatreonHistoryPage {
+  items: PatreonHistoryItem[];
+  hasMore: boolean;
 }
 
 // ---- Tier map ----

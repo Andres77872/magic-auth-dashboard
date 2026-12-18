@@ -5,6 +5,11 @@ import { formatDateTime, formatRelativeTime } from '@/utils/formatters';
 interface NameCellProps {
   to: string;
   name: string;
+  /**
+   * The group's stored name when `name` is a label in its place (see
+   * `@/utils/group-display`); shown on hover.
+   */
+  storedName?: string | null;
   description?: string | null;
   /** Badges shown after the name. */
   badges?: React.ReactNode;
@@ -19,6 +24,7 @@ interface NameCellProps {
 export function NameCell({
   to,
   name,
+  storedName,
   description,
   badges,
   leading,
@@ -31,6 +37,7 @@ export function NameCell({
           <Link
             to={to}
             data-no-row-click
+            title={storedName ? `Stored name: ${storedName}` : undefined}
             className="truncate rounded-sm text-[13px] font-medium text-foreground no-underline hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {name}
@@ -44,6 +51,30 @@ export function NameCell({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * A group's name in running text: its label with the stored name on hover, or
+ * the stored name in monospace when there is no label (see
+ * `@/utils/group-display`).
+ */
+export function GroupNameText({
+  label,
+  storedName,
+}: {
+  label: string;
+  storedName: string;
+}): React.JSX.Element {
+  if (label === storedName)
+    return <span className="font-mono">{storedName}</span>;
+  return (
+    <span
+      className="font-medium text-foreground"
+      title={`Stored name: ${storedName}`}
+    >
+      {label}
+    </span>
   );
 }
 

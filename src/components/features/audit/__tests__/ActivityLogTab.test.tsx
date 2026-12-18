@@ -39,9 +39,9 @@ function page(total: number): ActivityLogPage {
   };
 }
 
-function renderTab(): void {
+function renderTab(initialEntry = '/audit'): void {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <ActivityLogTab />
     </MemoryRouter>
   );
@@ -122,5 +122,59 @@ describe('ActivityLogTab', () => {
 
     await screen.findByText('Signed in');
     expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  });
+
+  it('applies the user, project and range filters given in the URL', async () => {
+    renderTab(
+      '/audit?tab=activity&user=usr-internal-1&user_name=alice&project=prj-internal-2&project_name=Shop&days=90'
+    );
+
+    await screen.findByText('Signed in');
+    expect(service.getActivityLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        user_id: 'usr-internal-1',
+        project_id: 'prj-internal-2',
+        days: 90,
+        offset: 0,
+      })
+    );
+    expect(
+      screen.getByRole('button', { name: 'Remove user filter' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Shop')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove user filter' }));
+
+    await waitFor(() => {
+      const last = service.getActivityLogs.mock.lastCall?.[0] as Record<
+        string,
+        unknown
+      >;
+      expect(last.user_id).toBeUndefined();
+      expect(last.project_id).toBe('prj-internal-2');
+      expect(last.days).toBe(90);
+    });
+  });
+
+  it('ignores a range that is not one of the presets', async () => {
+    renderTab('/audit?tab=activity&days=45');
+
+    await screen.findByText('Signed in');
+    expect(service.getActivityLogs).toHaveBeenLastCalledWith(
+      expect.objectContaining({ days: 30 })
+    );
+  });
+
+  it('keeps the rows but says so when a refresh fails', async () => {
+    renderTab();
+    await screen.findByText('Signed in');
+
+    service.getActivityLogs.mockRejectedValueOnce(new Error('Gateway timeout'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh activity' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The activity log could not be refreshed: Gateway timeout'
+    );
+    expect(screen.getByText('Signed in')).toBeInTheDocument();
   });
 });

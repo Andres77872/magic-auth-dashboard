@@ -4,8 +4,10 @@ import { CopyableId, FactList, Panel } from '@/components/common';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAsyncData } from '@/hooks';
+import { cn } from '@/lib/utils';
 import { userService } from '@/services/user.service';
 import { formatDateTime, formatRelativeTime } from '@/utils/formatters';
+import { NO_VERIFIED_EMAIL } from '@/utils/user-display';
 import type { User } from '@/types/auth.types';
 import type { UserEmail } from '@/types/user.types';
 
@@ -13,13 +15,47 @@ interface UserAccountPanelProps {
   user: User;
 }
 
+/**
+ * Badge per `user_emails.status`. Only `activated` is verified: removing or
+ * suppressing an address keeps its `activated_at`, so that field says nothing
+ * about the address today.
+ */
+const EMAIL_STATUS: Record<
+  string,
+  {
+    label: string;
+    variant: 'success' | 'warning' | 'secondary' | 'destructive';
+  }
+> = {
+  activated: { label: 'Verified', variant: 'success' },
+  pending: { label: 'Pending', variant: 'warning' },
+  removed: { label: 'Removed', variant: 'secondary' },
+  suppressed: { label: 'Suppressed', variant: 'destructive' },
+};
+
+/** Addresses that can no longer be used to sign in. */
+function isRetired(email: UserEmail): boolean {
+  return email.status === 'removed' || email.status === 'suppressed';
+}
+
 function EmailStatus({ email }: { email: UserEmail }): React.JSX.Element {
-  const verified = email.status === 'active' || Boolean(email.activated_at);
+  const status = EMAIL_STATUS[email.status] ?? {
+    label: email.status.replace(/_/g, ' '),
+    variant: 'warning' as const,
+  };
   return (
-    <Badge variant={verified ? 'success' : 'warning'} size="sm">
-      {verified ? 'Verified' : email.status.replace(/_/g, ' ')}
+    <Badge variant={status.variant} size="sm">
+      {status.label}
     </Badge>
   );
+}
+
+/** Usable addresses first, then removed and suppressed ones; API order otherwise. */
+function orderEmails(emails: UserEmail[]): UserEmail[] {
+  return [
+    ...emails.filter((email) => !isRetired(email)),
+    ...emails.filter(isRetired),
+  ];
 }
 
 /** Identity facts and the user's registered sign-in emails. */
@@ -45,7 +81,7 @@ export function UserAccountPanel({
           {
             label: 'Contact email',
             value: user.email || (
-              <span className="text-muted-foreground">Not set</span>
+              <span className="text-muted-foreground">{NO_VERIFIED_EMAIL}</span>
             ),
           },
           { label: 'Created', value: formatDateTime(user.created_at) },
@@ -80,10 +116,14 @@ export function UserAccountPanel({
           </p>
         ) : (
           <ul className="m-0 list-none space-y-1.5 p-0">
-            {(emails.data?.emails ?? []).map((email) => (
+            {orderEmails(emails.data?.emails ?? []).map((email) => (
               <li
                 key={String(email.id)}
-                className="flex items-center justify-between gap-3 text-[13px]"
+                data-retired={isRetired(email) || undefined}
+                className={cn(
+                  'flex items-center justify-between gap-3 text-[13px]',
+                  isRetired(email) && 'opacity-60'
+                )}
               >
                 <span className="min-w-0 truncate font-mono text-xs text-foreground">
                   {email.email_masked}

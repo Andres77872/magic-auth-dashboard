@@ -19,6 +19,7 @@ import {
   type PatreonEntitlementListParams,
   type PatreonFeatureFlags,
   type PatreonHistoryItem,
+  type PatreonHistoryPage,
   type PatreonReadiness,
   type PatreonResyncRequest,
   type PatreonResyncResult,
@@ -337,13 +338,15 @@ class PatreonService {
   async getEntitlementHistory(
     userHash: string,
     limit = 50
-  ): Promise<PatreonHistoryItem[]> {
+  ): Promise<PatreonHistoryPage> {
     const res = await apiClient.get<RawPatreonHistoryResponse>(
       `${BASE}/entitlements/${encodeURIComponent(userHash)}/history`,
       { limit }
     );
-    const data = res;
-    return (data.items ?? []).map(mapHistoryItem);
+    return {
+      items: (res.items ?? []).map(mapHistoryItem),
+      hasMore: res.has_more === true,
+    };
   }
 
   async getTierMap(

@@ -13,11 +13,46 @@
  */
 
 // ---------------------------------------------------------------------------
+// The project a group belongs to
+// ---------------------------------------------------------------------------
+
+/**
+ * api.auth `GroupProjectInfo`: the group's administrative project or, for a
+ * default group without one, the project its name refers to. Grants no access.
+ */
+export interface GroupScopeProject {
+  project_hash: string;
+  project_name: string;
+  project_description?: string | null;
+}
+
+/** Role of a project's default user group (`admin_<project id>`, `user_…`, `readonly_…`). */
+export type DefaultGroupRole = 'admin' | 'user' | 'readonly';
+
+/**
+ * What api.auth adds to user groups so they can be named without internal
+ * ids. Absent on api.auth versions that predate it; `null` when the group has
+ * no project or the caller does not administer it.
+ */
+export interface UserGroupProjectFields {
+  scope_project?: GroupScopeProject | null;
+  /** Set when the group is that project's default group. */
+  default_role?: DefaultGroupRole | null;
+}
+
+/** Same for project groups. */
+export interface ProjectGroupProjectFields {
+  scope_project?: GroupScopeProject | null;
+  /** True for the project's own `default_<project id>` group. */
+  is_project_default?: boolean | null;
+}
+
+// ---------------------------------------------------------------------------
 // User groups
 // ---------------------------------------------------------------------------
 
-/** api.auth `UserGroupInfo`. List rows always carry `member_count`; other routes omit it. */
-export interface UserGroup {
+/** api.auth `AdminUserGroupInfo`. List rows always carry `member_count`; other routes omit it. */
+export interface UserGroup extends UserGroupProjectFields {
   group_hash: string;
   group_name: string;
   description: string | null;
@@ -38,17 +73,32 @@ export interface UpdateGroupRequest {
   description?: string;
 }
 
-/** Sort fields the list routes honour (`updated_at` is accepted too but not returned on rows). */
-export type GroupSortField = 'group_name' | 'created_at';
+/**
+ * Sort fields the list routes honour (`updated_at` is accepted too but not
+ * returned on rows). `name` is display order: a project's default groups under
+ * the project's name (admins, users, read-only), other groups under their own
+ * name. Every sort ends with the group id, so pages never overlap.
+ */
+export type GroupSortField = 'name' | 'group_name' | 'created_at';
+
+/**
+ * `default_groups` of the group lists: keep (`include`), leave out (`exclude`)
+ * or keep only (`only`) the groups api.auth creates with every project.
+ */
+export type DefaultGroupsFilter = 'include' | 'exclude' | 'only';
 
 export interface GroupListParams {
   /** 1–1000. */
   limit?: number;
   offset?: number;
-  /** Case-insensitive substring match on the group name. */
+  /**
+   * Words (up to 8, at most 200 characters) that must each appear in the
+   * group's name, its description or its project's name; case-insensitive.
+   */
   search?: string;
   sort_by?: GroupSortField;
   sort_order?: 'asc' | 'desc';
+  default_groups?: DefaultGroupsFilter;
 }
 
 /** `pagination` of the group list routes (`PaginationInfo`). */
@@ -60,8 +110,8 @@ export interface GroupListPagination {
 }
 
 /**
- * Route body of `GET /admin/user-groups`. `pagination.total` counts every
- * active group and ignores `search`; `has_more` is always null.
+ * Route body of `GET /admin/user-groups`. `pagination.total` counts the groups
+ * matching scope, `search` and `default_groups`.
  */
 export interface GroupListResponse {
   success: boolean;
@@ -73,10 +123,7 @@ export interface GroupListResponse {
 /** One page of user groups. */
 export interface UserGroupPage {
   groups: UserGroup[];
-  /**
-   * Count of all active groups. The backend ignores `search` when counting, so
-   * this is not the number of matches while a search is active.
-   */
+  /** Number of matching groups across every page. */
   total: number | null;
 }
 
@@ -105,6 +152,8 @@ export interface UserGroupStatistics {
 export interface ReachableProject {
   project_hash: string;
   project_name: string;
+  /** Absent on api.auth versions that predate it. */
+  project_description?: string | null;
 }
 
 /** Normalised `GET /admin/user-groups/{hash}`. */
@@ -166,7 +215,7 @@ export interface BulkAddMembersResult {
 }
 
 /** A project group granted to a user group (`GET /admin/user-groups/{hash}/project-groups`). No project counts. */
-export interface ProjectGroupGrant {
+export interface ProjectGroupGrant extends ProjectGroupProjectFields {
   group_hash: string;
   group_name: string;
   group_description: string | null;
@@ -187,7 +236,7 @@ export interface UserGroupProjectGroupsResponse {
 }
 
 /** A group the user belongs to (`GET /admin/user-groups/users/{hash}/groups`). */
-export interface UserGroupMembership {
+export interface UserGroupMembership extends UserGroupProjectFields {
   group_hash: string;
   group_name: string;
   description: string | null;
@@ -207,7 +256,7 @@ export interface UserGroupProjectValidation {
 // ---------------------------------------------------------------------------
 
 /** api.auth `ProjectGroupInfo`. `project_count` counts active, non-archived projects. */
-export interface ProjectGroup {
+export interface ProjectGroup extends ProjectGroupProjectFields {
   group_hash: string;
   group_name: string;
   description: string | null;
@@ -222,7 +271,7 @@ export interface CreateProjectGroupRequest {
   description?: string;
 }
 
-/** Route body of `GET /admin/project-groups`. `total` respects `search`. */
+/** Route body of `GET /admin/project-groups`. `total` counts the matches. */
 export interface ProjectGroupListResponse {
   success: boolean;
   message?: string | null;
@@ -233,7 +282,7 @@ export interface ProjectGroupListResponse {
 /** One page of project groups. */
 export interface ProjectGroupPage {
   projectGroups: ProjectGroup[];
-  /** Number of matching groups (the backend applies `search` to the count). */
+  /** Number of matching groups across every page. */
   total: number;
 }
 
@@ -268,6 +317,14 @@ export interface UserGroupWithAccess extends UserGroup {
   granted_at: string | null;
 }
 
+/** Route body of `GET /admin/project-groups/{hash}/user-groups`. */
+export interface ProjectGroupUserGroupsResponse {
+  success: boolean;
+  message?: string | null;
+  user_groups: UserGroupWithAccess[];
+  pagination: GroupListPagination;
+}
+
 /**
  * Outcome of applying one change to several items (one request per item, e.g.
  * adding projects or granting project groups). Ids are the items' hashes.
@@ -278,11 +335,14 @@ export interface GroupBatchResult {
 }
 
 /**
- * User groups granted a project group. The backend has no reverse lookup, so
- * this is aggregated client-side; `uncheckedCount` is the number of user groups
- * whose grants could not be read.
+ * User groups granted a project group, sorted by name. `total` counts every
+ * grant the caller may see; `userGroups` may hold fewer when the list is
+ * capped. Against an api.auth without the reverse lookup the grants are read
+ * group by group, and `uncheckedCount` is the number of user groups whose
+ * grants could not be read.
  */
 export interface UserGroupAccessResult {
   userGroups: UserGroupWithAccess[];
+  total: number;
   uncheckedCount: number;
 }

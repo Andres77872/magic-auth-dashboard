@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { useGroups } from '@/hooks/useGroups';
 import { isProjectAdminGroupName } from '@/utils/default-groups';
 import { formatCount, formatNumber, pluralize } from '@/utils/formatters';
+import { userGroupLabel } from '@/utils/group-display';
 import type { GroupBatchResult } from '@/types/group.types';
 import {
   GroupPickerDialog,
@@ -34,7 +35,7 @@ export function GrantUserGroupsModal({
 
   const items: PickerItem[] = list.groups.map((group) => ({
     id: group.group_hash,
-    label: group.group_name,
+    label: userGroupLabel(group),
     description: group.description,
     meta: (
       <span className="text-xs text-muted-foreground">
@@ -47,8 +48,10 @@ export function GrantUserGroupsModal({
         ? 'Root only'
         : undefined,
   }));
-  const nameOf = (hash: string): string =>
-    list.groups.find((g) => g.group_hash === hash)?.group_name ?? hash;
+  const nameOf = (hash: string): string => {
+    const group = list.groups.find((g) => g.group_hash === hash);
+    return group ? userGroupLabel(group) : hash;
+  };
 
   const handleConfirm = async (hashes: string[]): Promise<PickerFailure[]> => {
     const result = await onGrant(hashes);
@@ -59,6 +62,9 @@ export function GrantUserGroupsModal({
       message: failure.message,
     }));
   };
+
+  const hiddenCount =
+    list.total !== undefined ? list.total - list.groups.length : 0;
 
   return (
     <GroupPickerDialog
@@ -72,7 +78,7 @@ export function GrantUserGroupsModal({
       onRetry={() => void list.refetch()}
       searchValue={list.searchInput}
       onSearchChange={list.setSearchInput}
-      searchPlaceholder="Search user groups by name"
+      searchPlaceholder="Search by name, description or project"
       emptyMessage="No user groups exist yet."
       noun={['user group', 'user groups']}
       confirmLabel={(count) =>
@@ -82,8 +88,8 @@ export function GrantUserGroupsModal({
       }
       onConfirm={handleConfirm}
       footnote={
-        list.groups.length === 100
-          ? 'Showing the first 100 user groups; search to narrow the list.'
+        hiddenCount > 0
+          ? `${formatNumber(hiddenCount)} more not shown; search to narrow the list.`
           : undefined
       }
     />

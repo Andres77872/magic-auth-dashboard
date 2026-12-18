@@ -1,11 +1,27 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Outlet, useLocation } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  MemoryRouter,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserType } from '@/types/auth.types';
 
 // Routing is under test, not page content: every page is a labelled stub.
 const stub = (name: string) => () => <div data-testid="page">{name}</div>;
+// Details pages also say which mount this is, to tell a remount from a rerender.
+let mounts = 0;
+const detailsStub = (name: string) =>
+  function DetailsStub(): React.JSX.Element {
+    const [mount] = React.useState(() => ++mounts);
+    return (
+      <div data-testid="page" data-mount={mount}>
+        {name}
+      </div>
+    );
+  };
 
 // Console pages are lazy-loaded per area barrel, so each barrel is stubbed.
 vi.mock('@/pages/auth', () => ({
@@ -28,7 +44,7 @@ vi.mock('@/pages/projects', () => ({
   ProjectListPage: stub('projects'),
 }));
 vi.mock('@/pages/billing', () => ({
-  BillingGroupDetailsPage: stub('billing-group'),
+  BillingGroupDetailsPage: detailsStub('billing-group'),
   BillingGroupsPage: stub('billing'),
 }));
 vi.mock('@/pages/oauth', () => ({
@@ -42,9 +58,9 @@ vi.mock('@/pages/system', () => ({
   SystemPage: stub('system'),
 }));
 vi.mock('@/pages/groups', () => ({
-  GroupDetailsPage: stub('user-group'),
+  GroupDetailsPage: detailsStub('user-group'),
   GroupListPage: stub('groups'),
-  ProjectGroupDetailsPage: stub('project-group'),
+  ProjectGroupDetailsPage: detailsStub('project-group'),
 }));
 vi.mock('@/pages/permissions', () => ({
   PermissionManagementPage: stub('permissions'),
@@ -113,11 +129,21 @@ function Location(): React.JSX.Element {
   );
 }
 
-function renderAt(path: string): void {
+function GoTo({ path }: { path: string }): React.JSX.Element {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(path)}>
+      Go
+    </button>
+  );
+}
+
+function renderAt(path: string, next?: string): void {
   render(
     <MemoryRouter initialEntries={[path]}>
       <AppRoutes />
       <Location />
+      {next && <GoTo path={next} />}
     </MemoryRouter>
   );
 }
@@ -154,6 +180,20 @@ describe('AppRoutes', () => {
     renderAt(path);
     expect(screen.getByTestId('shell')).toBeInTheDocument();
     expect(await page()).toBe(expected);
+  });
+
+  it.each([
+    ['/groups/ug-1', '/groups/ug-2'],
+    ['/groups/project-groups/pg-1', '/groups/project-groups/pg-2'],
+    ['/billing/bg-1', '/billing/bg-2'],
+  ])('mounts %s afresh when moving to %s', async (from, to) => {
+    renderAt(from, to);
+    const first = (await screen.findByTestId('page')).dataset.mount;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+
+    await waitFor(() => expect(location()).toBe(to));
+    expect(screen.getByTestId('page').dataset.mount).not.toBe(first);
   });
 
   it('renders unknown console paths as a not-found page inside the shell', async () => {

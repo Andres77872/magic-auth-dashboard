@@ -25,7 +25,7 @@ import {
 import { useAsyncData, useToast } from '@/hooks';
 import { globalRolesService } from '@/services/global-roles.service';
 import { permissionAssignmentsService } from '@/services/permission-assignments.service';
-import { formatDate } from '@/utils/formatters';
+import { formatDate, formatNumber } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
 import type { User } from '@/types/auth.types';
 import type {
@@ -37,6 +37,8 @@ import type { AssignedPermissionGroup } from '@/types/permission-assignments.typ
 interface UserPermissionsPanelsProps {
   user: User;
   canManage: boolean;
+  /** The viewer may not see the effective permissions (an admin, not the user). */
+  permissionsHidden?: boolean;
 }
 
 const NO_ROLE = '__none__';
@@ -90,6 +92,11 @@ function GlobalRolePanel({
   };
 
   const current: GlobalRole | null = role.data;
+  const selectedRoleDescription =
+    selected === NO_ROLE
+      ? null
+      : (roles.data?.find((r) => r.role_hash === selected)?.role_description ??
+        null);
 
   return (
     <Panel
@@ -115,42 +122,49 @@ function GlobalRolePanel({
           The role could not be loaded. {role.error}
         </p>
       ) : editing ? (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Select
-            value={selected}
-            onValueChange={setSelected}
-            disabled={saving}
-          >
-            <SelectTrigger className="sm:w-72" aria-label="Global role">
-              <SelectValue placeholder="Choose a role" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_ROLE}>No global role</SelectItem>
-              {(roles.data ?? []).map((r) => (
-                <SelectItem key={r.role_hash} value={r.role_hash}>
-                  {r.role_display_name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              onClick={() => void save()}
-              loading={saving}
-              disabled={selected === (current?.role_hash ?? NO_ROLE)}
-            >
-              Save
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setEditing(false)}
+        <div className="space-y-2">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Select
+              value={selected}
+              onValueChange={setSelected}
               disabled={saving}
             >
-              Cancel
-            </Button>
+              <SelectTrigger className="sm:w-72" aria-label="Global role">
+                <SelectValue placeholder="Choose a role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_ROLE}>No global role</SelectItem>
+                {(roles.data ?? []).map((r) => (
+                  <SelectItem key={r.role_hash} value={r.role_hash}>
+                    {r.role_display_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => void save()}
+                loading={saving}
+                disabled={selected === (current?.role_hash ?? NO_ROLE)}
+              >
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(false)}
+                disabled={saving}
+              >
+                Cancel
+              </Button>
+            </div>
           </div>
+          {selectedRoleDescription && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {selectedRoleDescription}
+            </p>
+          )}
         </div>
       ) : current ? (
         <div className="flex items-start gap-3">
@@ -365,6 +379,9 @@ function AssignDirectPermissionGroupDialog({
       ),
     [catalog.data, assignedHashes]
   );
+  const selectedGroup = available.find(
+    (group) => group.group_hash === selected
+  );
 
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -430,6 +447,11 @@ function AssignDirectPermissionGroupDialog({
               ))}
             </SelectContent>
           </Select>
+          {selectedGroup?.group_description && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {selectedGroup.group_description}
+            </p>
+          )}
           {!catalog.isLoading && available.length === 0 && (
             <p className="m-0 text-xs text-muted-foreground">
               Every permission group is already assigned.
@@ -467,45 +489,92 @@ function AssignDirectPermissionGroupDialog({
   );
 }
 
+function PermissionChips({
+  permissions,
+}: {
+  permissions: string[];
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {permissions.map((permission) => (
+        <span
+          key={permission}
+          className="rounded border border-border bg-secondary/60 px-1.5 py-px font-mono text-[11px] text-foreground"
+        >
+          {permission}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function samePermissions(a: string[], b: string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return (
+    left.size === right.size &&
+    [...right].every((permission) => left.has(permission))
+  );
+}
+
 function ProjectPermissionsPanel({
   user,
+  hidden,
 }: {
   user: User;
+  hidden: boolean;
 }): React.JSX.Element | null {
-  const projects = (user.projects ?? []).filter(
-    (project) =>
-      (project.effective_permissions?.length ??
-        project.permissions?.length ??
-        0) > 0
-  );
+  if (hidden) {
+    return (
+      <Panel
+        title="Effective permissions"
+        description="What the user can do in the projects they can reach"
+      >
+        <p className="m-0 text-[13px] text-muted-foreground">
+          Hidden. Only root and the user themself can see a user&apos;s
+          effective permissions.
+        </p>
+      </Panel>
+    );
+  }
+  const projects = (user.projects ?? [])
+    .map((project) => ({
+      project,
+      permissions: project.effective_permissions ?? project.permissions ?? [],
+    }))
+    .filter((entry) => entry.permissions.length > 0);
   if (projects.length === 0) return null;
+  // The API resolves one global list and repeats it under every project:
+  // show it once when that is what came back.
+  const shared =
+    projects.length > 1 &&
+    projects.every((entry) =>
+      samePermissions(entry.permissions, projects[0].permissions)
+    );
+  if (shared) {
+    return (
+      <Panel
+        title="Effective permissions"
+        description={`The same in all ${formatNumber(projects.length)} projects the user can reach`}
+      >
+        <PermissionChips permissions={projects[0].permissions} />
+      </Panel>
+    );
+  }
   return (
     <Panel
       title="Effective permissions by project"
       description="What the user can do in each project they can reach"
     >
       <div className="space-y-3">
-        {projects.map((project) => {
-          const permissions =
-            project.effective_permissions ?? project.permissions ?? [];
-          return (
-            <div key={project.project_hash}>
-              <div className="mb-1.5 text-[13px] font-medium text-foreground">
-                {project.project_name}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {permissions.map((permission) => (
-                  <span
-                    key={permission}
-                    className="rounded border border-border bg-secondary/60 px-1.5 py-px font-mono text-[11px] text-foreground"
-                  >
-                    {permission}
-                  </span>
-                ))}
-              </div>
+        {projects.map(({ project, permissions }) => (
+          <div key={project.project_hash}>
+            <div className="mb-1.5 text-[13px] font-medium text-foreground">
+              {project.project_name}
             </div>
-          );
-        })}
+            <PermissionChips permissions={permissions} />
+          </div>
+        ))}
       </div>
     </Panel>
   );
@@ -515,6 +584,7 @@ function ProjectPermissionsPanel({
 export function UserPermissionsPanels({
   user,
   canManage,
+  permissionsHidden = false,
 }: UserPermissionsPanelsProps): React.JSX.Element {
   return (
     <div className="space-y-6">
@@ -522,7 +592,7 @@ export function UserPermissionsPanels({
         <GlobalRolePanel user={user} canManage={canManage} />
         <DirectPermissionGroupsPanel user={user} canManage={canManage} />
       </div>
-      <ProjectPermissionsPanel user={user} />
+      <ProjectPermissionsPanel user={user} hidden={permissionsHidden} />
     </div>
   );
 }

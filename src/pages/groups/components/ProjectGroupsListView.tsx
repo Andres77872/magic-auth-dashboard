@@ -9,6 +9,7 @@ import { TablePager } from '@/components/common/TablePager';
 import { Button } from '@/components/ui/button';
 import {
   DefaultGroupBadge,
+  DefaultGroupsFilter,
   DeleteGroupDialog,
   GroupFormModal,
   NameCell,
@@ -21,8 +22,14 @@ import {
 } from '@/hooks/useProjectGroups';
 import { useToast } from '@/hooks/useToast';
 import { formatCount, formatNumber } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  storedNameHint,
+} from '@/utils/group-display';
 import { cn } from '@/lib/utils';
 import type { GroupFormData, ProjectGroup } from '@/types/group.types';
+import { groupListEmptyState } from './group-list-empty';
 
 type Dialog =
   | { type: 'create' }
@@ -30,7 +37,11 @@ type Dialog =
   | { type: 'delete'; group: ProjectGroup }
   | null;
 
-/** `/groups?tab=project-groups`: every project group, searchable and sortable on the server. */
+/**
+ * `/groups?tab=project-groups`: every project group, searched, filtered and
+ * sorted on the server. The search also finds a project's default group by the
+ * project's name, and "Name" sorts it under it.
+ */
 export function ProjectGroupsListView(): React.JSX.Element {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -57,7 +68,7 @@ export function ProjectGroupsListView(): React.JSX.Element {
 
   const handleDelete = async (group: ProjectGroup): Promise<void> => {
     await deleteProjectGroup(group.group_hash);
-    showToast(`Deleted project group ${group.group_name}.`, 'success');
+    showToast(`Deleted project group ${projectGroupLabel(group)}.`, 'success');
     setDialog(null);
     if (list.projectGroups.length === 1 && list.offset > 0) {
       list.setOffset(list.offset - list.limit);
@@ -71,14 +82,18 @@ export function ProjectGroupsListView(): React.JSX.Element {
       key: 'group_name',
       header: 'Name',
       sortable: true,
-      render: (_value, group) => (
-        <NameCell
-          to={groupRoutes.projectGroup(group.group_hash)}
-          name={group.group_name}
-          description={group.description}
-          badges={<DefaultGroupBadge kind="project" name={group.group_name} />}
-        />
-      ),
+      render: (_value, group) => {
+        const label = projectGroupLabel(group);
+        return (
+          <NameCell
+            to={groupRoutes.projectGroup(group.group_hash)}
+            name={label}
+            storedName={storedNameHint(label, group.group_name)}
+            description={projectGroupDescription(group, group.description)}
+            badges={<DefaultGroupBadge kind="project" group={group} />}
+          />
+        );
+      },
     },
     {
       key: 'project_count',
@@ -107,7 +122,7 @@ export function ProjectGroupsListView(): React.JSX.Element {
       render: (_value, group) => (
         <span data-no-row-click>
           <ActionsMenu
-            ariaLabel={`Actions for ${group.group_name}`}
+            ariaLabel={`Actions for ${projectGroupLabel(group)}`}
             items={[
               {
                 key: 'view',
@@ -149,7 +164,13 @@ export function ProjectGroupsListView(): React.JSX.Element {
     </Button>
   );
 
-  const searching = list.search !== '';
+  const narrowed = list.search !== '' || list.defaultGroups !== 'include';
+  const empty = groupListEmptyState(
+    'project',
+    list.search,
+    list.defaultGroups,
+    'Every new project gets its own project group; you can also create shared ones.'
+  );
 
   return (
     <>
@@ -158,7 +179,7 @@ export function ProjectGroupsListView(): React.JSX.Element {
         subtitle={
           <>
             {list.total !== undefined &&
-              !searching &&
+              !narrowed &&
               `${formatCount(list.total, 'group')} · `}
             Bundles of projects. Granting one to a{' '}
             <Link
@@ -198,9 +219,18 @@ export function ProjectGroupsListView(): React.JSX.Element {
             showSearch
             searchValue={list.searchInput}
             onSearchChange={list.setSearchInput}
-            searchPlaceholder="Search project groups by name"
+            searchPlaceholder="Search by name, description or project"
+            toolbarFilters={
+              <DefaultGroupsFilter
+                kind="project"
+                value={list.defaultGroups}
+                onChange={list.setDefaultGroups}
+              />
+            }
             onSort={(key, direction) => {
-              if (key === 'group_name' || key === 'created_at')
+              if (key === 'group_name')
+                list.setSort({ field: 'name', order: direction });
+              else if (key === 'created_at')
                 list.setSort({ field: key, order: direction });
             }}
             toolbarActions={
@@ -221,17 +251,11 @@ export function ProjectGroupsListView(): React.JSX.Element {
             isLoading={list.isLoading}
             skeletonRows={6}
             emptyIcon={<FolderTree className="h-8 w-8" />}
-            emptyMessage={
-              searching
-                ? `No project groups match “${list.search}”`
-                : 'No project groups yet'
+            emptyMessage={empty.message}
+            emptyDescription={empty.description}
+            emptyAction={
+              empty.canCreateHere ? createButton('secondary') : undefined
             }
-            emptyDescription={
-              searching
-                ? 'Try another name.'
-                : 'Every new project gets its own project group; you can also create shared ones.'
-            }
-            emptyAction={searching ? undefined : createButton('secondary')}
             caption="Project groups"
           />
           <TablePager
@@ -263,6 +287,7 @@ export function ProjectGroupsListView(): React.JSX.Element {
         <DeleteGroupDialog
           kind="project"
           groupName={dialog.group.group_name}
+          label={projectGroupLabel(dialog.group)}
           count={dialog.group.project_count}
           onClose={() => setDialog(null)}
           onDelete={() => handleDelete(dialog.group)}

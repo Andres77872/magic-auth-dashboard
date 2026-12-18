@@ -23,29 +23,66 @@ import type {
   UpdateGlobalPermissionRequest,
   UpdateGlobalRoleRequest,
 } from '@/types/global-roles.types';
+import type { PaginationResponse } from '@/types/api.types';
 
 interface ListParams {
   category?: string;
+  /** One page of at most 100 rows. Omitted: every row, read page by page. */
   limit?: number;
+  /** Rows to skip; only with `limit`. */
   offset?: number;
+}
+
+/** A catalogue list reads at most this many pages (10,000 rows), whatever the API says. */
+const CATALOG_MAX_PAGES = 100;
+
+interface CatalogPage<T> {
+  rows: T[];
+  pagination?: Partial<PaginationResponse> | null;
+}
+
+/**
+ * The page asked for when `params.limit` is set; otherwise the whole list,
+ * page after page while the API says another follows.
+ */
+async function catalogList<T>(
+  params: ListParams,
+  load: (query: ListParams) => Promise<CatalogPage<T>>
+): Promise<T[]> {
+  if (params.limit !== undefined) return (await load(params)).rows;
+  const rows: T[] = [];
+  for (let page = 0; page < CATALOG_MAX_PAGES; page += 1) {
+    const { rows: batch, pagination } = await load({
+      category: params.category,
+      limit: CATALOG_PAGE_SIZE,
+      offset: rows.length || undefined,
+    });
+    rows.push(...batch);
+    // Older API versions send no `has_more`; a full page then means more may follow.
+    const more = pagination?.has_more ?? batch.length === CATALOG_PAGE_SIZE;
+    if (!more || batch.length === 0) break;
+  }
+  return rows;
 }
 
 /**
  * Global roles, permission groups and permissions (`/roles/*`, all Form
  * encoded). Methods return the payload itself, not the envelope.
  *
- * List endpoints cap `limit` at 100 and report `pagination.total` as the page
- * length, so catalogue calls request the maximum page size.
+ * List endpoints serve at most 100 rows a page. Without a `limit`, the list
+ * methods read every page, so catalogues are complete.
  */
 class GlobalRolesService {
   // Roles ---------------------------------------------------------------
 
   async getRoles(params: ListParams = {}): Promise<GlobalRole[]> {
-    const res = await getJson<{ roles?: GlobalRole[] }>('/roles', {
-      limit: params.limit ?? CATALOG_PAGE_SIZE,
-      offset: params.offset,
+    return catalogList(params, async (query) => {
+      const res = await getJson<{
+        roles?: GlobalRole[];
+        pagination?: PaginationResponse | null;
+      }>('/roles', { limit: query.limit, offset: query.offset });
+      return { rows: res.roles ?? [], pagination: res.pagination };
     });
-    return res.roles ?? [];
   }
 
   async getRole(roleHash: string): Promise<GlobalRoleDetails> {
@@ -85,6 +122,14 @@ class GlobalRolesService {
     return res.permission_groups ?? [];
   }
 
+  /** Every permission the role grants through its groups, each once, by name. */
+  async getRolePermissions(roleHash: string): Promise<GlobalPermission[]> {
+    const res = await getJson<{ permissions?: GlobalPermission[] }>(
+      `/roles/${seg(roleHash)}/permissions`
+    );
+    return res.permissions ?? [];
+  }
+
   async assignPermissionGroupToRole(
     roleHash: string,
     groupHash: string
@@ -108,15 +153,17 @@ class GlobalRolesService {
   async getPermissionGroups(
     params: ListParams = {}
   ): Promise<GlobalPermissionGroup[]> {
-    const res = await getJson<{ permission_groups?: GlobalPermissionGroup[] }>(
-      '/roles/permission-groups',
-      {
-        category: params.category,
-        limit: params.limit ?? CATALOG_PAGE_SIZE,
-        offset: params.offset,
-      }
-    );
-    return res.permission_groups ?? [];
+    return catalogList(params, async (query) => {
+      const res = await getJson<{
+        permission_groups?: GlobalPermissionGroup[];
+        pagination?: PaginationResponse | null;
+      }>('/roles/permission-groups', {
+        category: query.category,
+        limit: query.limit,
+        offset: query.offset,
+      });
+      return { rows: res.permission_groups ?? [], pagination: res.pagination };
+    });
   }
 
   async getPermissionGroup(
@@ -164,6 +211,14 @@ class GlobalRolesService {
     return res.permissions ?? [];
   }
 
+  /** The roles that hold a permission group, in the role list's order. */
+  async getPermissionGroupRoles(groupHash: string): Promise<GlobalRole[]> {
+    const res = await getJson<{ roles?: GlobalRole[] }>(
+      `/roles/permission-groups/${seg(groupHash)}/roles`
+    );
+    return res.roles ?? [];
+  }
+
   async assignPermissionToGroup(
     groupHash: string,
     permissionHash: string
@@ -185,15 +240,27 @@ class GlobalRolesService {
   // Permissions ---------------------------------------------------------
 
   async getPermissions(params: ListParams = {}): Promise<GlobalPermission[]> {
-    const res = await getJson<{ permissions?: GlobalPermission[] }>(
-      '/roles/permissions',
-      {
-        category: params.category,
-        limit: params.limit ?? CATALOG_PAGE_SIZE,
-        offset: params.offset,
-      }
+    return catalogList(params, async (query) => {
+      const res = await getJson<{
+        permissions?: GlobalPermission[];
+        pagination?: PaginationResponse | null;
+      }>('/roles/permissions', {
+        category: query.category,
+        limit: query.limit,
+        offset: query.offset,
+      });
+      return { rows: res.permissions ?? [], pagination: res.pagination };
+    });
+  }
+
+  /** The permission groups that contain a permission, by group name. */
+  async getPermissionPermissionGroups(
+    permissionHash: string
+  ): Promise<GlobalPermissionGroup[]> {
+    const res = await getJson<{ permission_groups?: GlobalPermissionGroup[] }>(
+      `/roles/permissions/${seg(permissionHash)}/permission-groups`
     );
-    return res.permissions ?? [];
+    return res.permission_groups ?? [];
   }
 
   async createPermission(

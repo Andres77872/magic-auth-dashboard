@@ -3,8 +3,9 @@
  * that may be long or searched on the server.
  *
  * - The trigger is a button, so a `<label htmlFor={id}>` names it.
- * - Without `onSearchChange` the options are filtered locally; with it the
- *   caller fetches matches (debounced here) and passes them back as `options`.
+ * - Without `onSearchChange` the options are filtered locally (every word in
+ *   the label, description or value); with it the caller fetches matches
+ *   (debounced here) and passes them back as `options`.
  * - Arrow keys move the highlight, Enter picks, Escape closes.
  */
 
@@ -16,6 +17,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Input } from '@/components/ui/input';
+import { matchesSearch } from '@/utils/search-words';
 import { cn } from '@/lib/utils';
 
 export interface ComboboxOption {
@@ -39,6 +41,8 @@ export interface EntityComboboxProps {
   isLoading?: boolean;
   error?: string | null;
   emptyText?: string;
+  /** Shown under the options, e.g. when the list was cut. */
+  footnote?: React.ReactNode;
   clearable?: boolean;
   disabled?: boolean;
   className?: string;
@@ -59,6 +63,7 @@ export function EntityCombobox({
   isLoading = false,
   error,
   emptyText = 'No matches',
+  footnote,
   clearable = false,
   disabled = false,
   className,
@@ -82,12 +87,8 @@ export function EntityCombobox({
 
   const visible = useMemo(() => {
     if (onSearchChange) return options;
-    const term = query.trim().toLowerCase();
-    if (!term) return options;
-    return options.filter(
-      (option) =>
-        option.label.toLowerCase().includes(term) ||
-        (option.description?.toLowerCase().includes(term) ?? false)
+    return options.filter((option) =>
+      matchesSearch(query, [option.label, option.description, option.value])
     );
   }, [options, query, onSearchChange]);
 
@@ -235,6 +236,11 @@ export function EntityCombobox({
               })
             )}
           </ul>
+          {footnote && (
+            <p className="m-0 border-t border-border px-3 py-2 text-xs text-muted-foreground">
+              {footnote}
+            </p>
+          )}
         </PopoverContent>
       </Popover>
       {clearable && value && !disabled && (

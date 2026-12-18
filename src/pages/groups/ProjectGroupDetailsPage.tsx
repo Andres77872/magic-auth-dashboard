@@ -33,6 +33,11 @@ import { useTabParam } from '@/hooks/useTabParam';
 import { useToast } from '@/hooks/useToast';
 import { useUserType } from '@/hooks/useUserType';
 import { formatNumber } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  storedNameHint,
+} from '@/utils/group-display';
 import type { GroupFormData } from '@/types/group.types';
 import {
   GroupDetailsSkeleton,
@@ -59,7 +64,9 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
   const { updateProjectGroup, deleteProjectGroup } = useProjectGroupMutations();
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
-  useSetBreadcrumbLabel(details?.projectGroup.group_name);
+  useSetBreadcrumbLabel(
+    details ? projectGroupLabel(details.projectGroup) : undefined
+  );
 
   if (!details) {
     return (
@@ -80,6 +87,7 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
   }
 
   const { projectGroup, projects } = details;
+  const label = projectGroupLabel(projectGroup);
 
   const closeDialog = (): void => {
     setDialog(null);
@@ -93,7 +101,7 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
 
   const handleDelete = async (): Promise<void> => {
     await deleteProjectGroup(projectGroup.group_hash);
-    showToast(`Deleted project group ${projectGroup.group_name}.`, 'success');
+    showToast(`Deleted project group ${label}.`, 'success');
     void navigate(groupRoutes.projectGroupList, { replace: true });
   };
 
@@ -111,23 +119,24 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
     {
       id: 'user-groups',
       label: 'User groups',
-      count: access.isLoading ? undefined : access.userGroups.length,
+      count: access.isLoading ? undefined : access.total,
     },
   ];
 
   return (
     <PageContainer>
       <PageHeader
-        title={projectGroup.group_name}
+        title={label}
         icon={
           <GroupIconTile>
             <FolderTree />
           </GroupIconTile>
         }
-        badge={
-          <DefaultGroupBadge kind="project" name={projectGroup.group_name} />
+        badge={<DefaultGroupBadge kind="project" group={projectGroup} />}
+        subtitle={
+          projectGroupDescription(projectGroup, projectGroup.description) ||
+          'No description'
         }
-        subtitle={projectGroup.description || 'No description'}
         actions={
           <>
             <Button
@@ -163,6 +172,8 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
         <GroupFacts
           groupHash={projectGroup.group_hash}
           createdAt={projectGroup.created_at}
+          project={projectGroup.scope_project}
+          storedName={storedNameHint(label, projectGroup.group_name)}
         />
       </PageHeader>
 
@@ -182,7 +193,7 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
           value={
             access.error && access.userGroups.length === 0
               ? '—'
-              : formatNumber(access.userGroups.length)
+              : formatNumber(access.total)
           }
           icon={<UsersRound />}
           loading={access.isLoading}
@@ -210,14 +221,14 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
         {activeTab === 'projects' && (
           <ProjectGroupProjectsTab
             groupHash={projectGroup.group_hash}
-            groupName={projectGroup.group_name}
+            groupName={label}
             projects={projects}
             onChange={() => void refetch()}
           />
         )}
         {activeTab === 'user-groups' && (
           <ProjectGroupUserGroupsTab
-            projectGroupName={projectGroup.group_name}
+            projectGroupName={label}
             access={access}
             canManageAdminGroups={isRoot}
           />
@@ -237,6 +248,7 @@ export function ProjectGroupDetailsPage(): React.JSX.Element {
         <DeleteGroupDialog
           kind="project"
           groupName={projectGroup.group_name}
+          label={label}
           count={projects.length}
           onClose={() => setDialog(null)}
           onDelete={handleDelete}

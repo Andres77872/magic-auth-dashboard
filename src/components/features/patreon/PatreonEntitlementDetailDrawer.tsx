@@ -279,7 +279,15 @@ export function PatreonEntitlementDetailDrawer({
                 onRetry={() => void history.refetch()}
               />
             ) : (
-              <HistoryList items={history.items} />
+              <>
+                <HistoryList items={history.items} />
+                {history.hasMore && (
+                  <p className="text-xs text-muted-foreground">
+                    Showing the latest {history.items.length} changes. Older
+                    ones are not listed here.
+                  </p>
+                )}
+              </>
             )}
           </section>
         </div>

@@ -37,11 +37,18 @@ export interface CreateAdminUserResponse extends BaseResponse {
 }
 
 export interface UserListParams {
+  /** 1–1000; api.auth defaults to 100. */
   limit?: number;
   offset?: number;
+  /**
+   * Words (up to 8, 200 characters at most). Each must appear in the
+   * username, the primary email or the user hash; `%` and `_` are literal.
+   */
   search?: string;
   user_type_filter?: UserType;
+  /** Only members of this user group: its exact name or hash. */
   group_filter?: string;
+  /** Only users who reach this project: its exact name or hash. */
   project_filter?: string;
   include_inactive?: boolean;
   include_group_info?: boolean;
@@ -51,9 +58,9 @@ export interface UserListParams {
 }
 
 /**
- * `GET /users/list`. `pagination.total` honours `user_type_filter` and
- * `include_inactive` only — it ignores `search`, group/project filters and
- * admin scoping.
+ * `GET /users/list`. `pagination.total` counts every user that matches the
+ * search and filters inside the caller's scope, and `pagination.has_more` says
+ * whether another page follows.
  */
 export interface UserListResponse extends BaseResponse {
   users: User[];
@@ -76,7 +83,10 @@ export interface UserSearchParams {
 export interface UserSearchResponse extends BaseResponse {
   users: User[];
   search_term: string;
+  /** Users returned, at most `limit`. */
   total_results: number;
+  /** Every user matching the search, beyond `limit`. Older API versions omit it. */
+  total_matches?: number;
   filters: {
     user_type_filter: string | null;
     limit: number;

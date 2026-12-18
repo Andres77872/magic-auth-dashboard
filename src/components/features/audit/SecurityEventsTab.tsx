@@ -2,8 +2,9 @@
  * Security events (`GET /admin/audit/security-events`): denied and failed
  * API requests plus security-relevant activity, newest first.
  *
- * The endpoint has no offset: it returns at most `limit` events and its
- * summary counts only those. The UI says so rather than faking pages.
+ * The endpoint has no offset: it returns the newest `limit` events, while its
+ * summary counts every matching event in the range. The cards show those
+ * totals and say when older events are left out, rather than faking pages.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -284,7 +285,8 @@ export function SecurityEventsTab({
     useSecurityEvents(params);
   const events = result?.events ?? [];
   const summary = result?.summary;
-  const capped = Boolean(summary && summary.total >= Number(limit));
+  // The summary counts every match in the range; more than we got means older ones were cut.
+  const truncated = Boolean(summary && summary.total > events.length);
 
   if (error && !result && !isLoading) {
     return (
@@ -308,8 +310,8 @@ export function SecurityEventsTab({
           value={formatNumber(summary?.total)}
           loading={isLoading}
           subValue={
-            capped
-              ? `Latest ${limit} shown — narrow the range for older events`
+            truncated
+              ? `Latest ${formatNumber(events.length)} shown — narrow the range for older events`
               : 'In the selected range'
           }
         />
@@ -334,6 +336,11 @@ export function SecurityEventsTab({
       </section>
 
       <div className={cn('transition-opacity', isRefreshing && 'opacity-70')}>
+        {error && (
+          <p className="mb-3 text-xs text-destructive" role="alert">
+            Security events could not be refreshed: {error}
+          </p>
+        )}
         <DataView<SecurityEvent>
           data={events}
           columns={COLUMNS}

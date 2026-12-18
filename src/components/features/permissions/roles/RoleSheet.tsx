@@ -11,13 +11,18 @@ import type {
   GlobalPermissionGroup,
   GlobalRole,
 } from '@/types/global-roles.types';
-import { MembershipEditor } from '../shared/MembershipEditor';
+import {
+  MembershipEditor,
+  type CatalogStatus,
+} from '../shared/MembershipEditor';
 
 interface RoleSheetProps {
   role: GlobalRole | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   permissionGroups: GlobalPermissionGroup[];
+  /** Load state of `permissionGroups` (the catalog offered by the picker). */
+  permissionGroupsStatus?: CatalogStatus;
   canEdit: boolean;
   onEdit: (role: GlobalRole) => void;
   onDelete: (role: GlobalRole) => void;
@@ -29,6 +34,7 @@ export function RoleSheet({
   open,
   onOpenChange,
   permissionGroups,
+  permissionGroupsStatus,
   canEdit,
   onEdit,
   onDelete,
@@ -45,21 +51,18 @@ export function RoleSheet({
     enabled: open && Boolean(roleHash),
   });
 
+  // The role's groups, as a key: adding or removing one reloads the permissions below.
   const assignedHashes = (assigned.data ?? [])
     .map((group) => group.group_hash)
     .join('|');
-  const fetchEffective = useCallback(async (): Promise<GlobalPermission[]> => {
-    const hashes = assignedHashes ? assignedHashes.split('|') : [];
-    const lists = await Promise.all(
-      hashes.map((hash) => globalRolesService.getGroupPermissions(hash))
-    );
-    const byHash = new Map<string, GlobalPermission>();
-    for (const permission of lists.flat())
-      byHash.set(permission.permission_hash, permission);
-    return [...byHash.values()].sort((a, b) =>
-      a.permission_name.localeCompare(b.permission_name)
-    );
-  }, [assignedHashes]);
+  // One request: the API adds up the groups' permissions, each once, by name.
+  const fetchEffective = useCallback(
+    (): Promise<GlobalPermission[]> =>
+      roleHash && assignedHashes
+        ? globalRolesService.getRolePermissions(roleHash)
+        : Promise.resolve([]),
+    [roleHash, assignedHashes]
+  );
   const effective = useAsyncData(fetchEffective, {
     enabled: open && assigned.data !== null,
   });
@@ -121,6 +124,7 @@ export function RoleSheet({
         description="Everyone with this role receives every permission in these groups."
         assigned={assigned.data ?? []}
         catalog={permissionGroups}
+        catalogStatus={permissionGroupsStatus}
         getKey={(group) => group.group_hash}
         getLabel={(group) => group.group_display_name}
         getSecondary={(group) =>
@@ -159,9 +163,11 @@ export function RoleSheet({
         </h3>
         {assigned.isLoading || effective.isLoading ? (
           <Skeleton className="h-16" />
-        ) : effective.error ? (
+        ) : assigned.error || effective.error ? (
+          // Without the role's groups or their permissions, "none" would be a guess.
           <p className="m-0 text-xs text-muted-foreground">
-            Couldn&apos;t resolve permissions. {effective.error}
+            Couldn&apos;t resolve permissions.{' '}
+            {assigned.error ?? effective.error}
           </p>
         ) : effectiveByCategory.length === 0 ? (
           <p className="m-0 text-xs text-muted-foreground">

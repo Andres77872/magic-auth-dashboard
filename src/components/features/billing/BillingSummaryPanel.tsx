@@ -40,8 +40,16 @@ function Metric({
   );
 }
 
-function attentionItems(metrics: BillingMetrics): string[] {
+function attentionItems(
+  metrics: BillingMetrics,
+  syncIssues: number | null
+): string[] {
   const items: string[] = [];
+  if (syncIssues) {
+    items.push(
+      `${formatNumber(syncIssues)} group${syncIssues === 1 ? '' : 's'} out of sync with Stripe`
+    );
+  }
   if (metrics.catalog_failed > 0) {
     items.push(
       `${formatNumber(metrics.catalog_failed)} catalog item${metrics.catalog_failed === 1 ? '' : 's'} failed to provision`
@@ -63,11 +71,12 @@ function attentionItems(metrics: BillingMetrics): string[] {
 
 export function BillingSummaryPanel(): React.JSX.Element | null {
   const { isAdminOrHigher } = useUserType();
-  const { metrics, isLoading, error, refetch } = useBillingMetrics();
+  const { metrics, syncIssues, isLoading, error, refetch } =
+    useBillingMetrics();
 
   if (!isAdminOrHigher) return null;
 
-  const attention = metrics ? attentionItems(metrics) : [];
+  const attention = metrics ? attentionItems(metrics, syncIssues) : [];
 
   return (
     <Panel

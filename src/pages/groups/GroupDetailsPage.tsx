@@ -35,11 +35,13 @@ import { useToast } from '@/hooks/useToast';
 import { useUserType } from '@/hooks/useUserType';
 import { isProjectAdminGroupName } from '@/utils/default-groups';
 import { formatNumber } from '@/utils/formatters';
+import { storedNameHint, userGroupLabel } from '@/utils/group-display';
 import type { GroupFormData } from '@/types/group.types';
 import {
   GroupDetailsSkeleton,
   GroupFacts,
   GroupIconTile,
+  ReachableProjects,
 } from './components/GroupDetailParts';
 
 const TABS = ['members', 'project-groups', 'permissions'] as const;
@@ -57,7 +59,7 @@ export function GroupDetailsPage(): React.JSX.Element {
   const { updateGroup, deleteGroup } = useUserGroupMutations();
   const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
 
-  useSetBreadcrumbLabel(details?.group.group_name);
+  useSetBreadcrumbLabel(details ? userGroupLabel(details.group) : undefined);
 
   if (!details) {
     return (
@@ -77,7 +79,8 @@ export function GroupDetailsPage(): React.JSX.Element {
     );
   }
 
-  const { group, statistics } = details;
+  const { group, statistics, reachableProjects } = details;
+  const label = userGroupLabel(group);
   const canManage = isRoot || !isProjectAdminGroupName(group.group_name);
 
   const handleEdit = async (data: GroupFormData): Promise<void> => {
@@ -88,7 +91,7 @@ export function GroupDetailsPage(): React.JSX.Element {
 
   const handleDelete = async (): Promise<void> => {
     await deleteGroup(group.group_hash);
-    showToast(`Deleted user group ${group.group_name}.`, 'success');
+    showToast(`Deleted user group ${label}.`, 'success');
     void navigate(groupRoutes.userGroupList, { replace: true });
   };
 
@@ -115,7 +118,7 @@ export function GroupDetailsPage(): React.JSX.Element {
   return (
     <PageContainer>
       <PageHeader
-        title={group.group_name}
+        title={label}
         icon={
           <GroupIconTile>
             <UsersRound />
@@ -123,7 +126,7 @@ export function GroupDetailsPage(): React.JSX.Element {
         }
         badge={
           <>
-            <DefaultGroupBadge kind="user" name={group.group_name} />
+            <DefaultGroupBadge kind="user" group={group} />
             <AdminGroupBadge name={group.group_name} canManage={canManage} />
           </>
         }
@@ -162,7 +165,12 @@ export function GroupDetailsPage(): React.JSX.Element {
           </>
         }
       >
-        <GroupFacts groupHash={group.group_hash} createdAt={group.created_at} />
+        <GroupFacts
+          groupHash={group.group_hash}
+          createdAt={group.created_at}
+          project={group.scope_project}
+          storedName={storedNameHint(label, group.group_name)}
+        />
       </PageHeader>
 
       {!canManage && <RootOnlyNotice className="mb-5" />}
@@ -193,6 +201,8 @@ export function GroupDetailsPage(): React.JSX.Element {
         />
       </section>
 
+      <ReachableProjects projects={reachableProjects} />
+
       <TabNavigation
         tabs={tabs}
         activeTab={activeTab}
@@ -208,7 +218,7 @@ export function GroupDetailsPage(): React.JSX.Element {
         {activeTab === 'members' && (
           <GroupMembersTab
             groupHash={group.group_hash}
-            groupName={group.group_name}
+            groupName={label}
             canManage={canManage}
             onMembershipChange={refreshCounts}
           />
@@ -216,16 +226,13 @@ export function GroupDetailsPage(): React.JSX.Element {
         {activeTab === 'project-groups' && (
           <GroupProjectGroupsTab
             groupHash={group.group_hash}
-            groupName={group.group_name}
+            groupName={label}
             canManage={canManage}
             onAccessChange={refreshCounts}
           />
         )}
         {activeTab === 'permissions' && (
-          <GroupPermissionsTab
-            groupHash={group.group_hash}
-            groupName={group.group_name}
-          />
+          <GroupPermissionsTab groupHash={group.group_hash} groupName={label} />
         )}
       </div>
 
@@ -243,6 +250,7 @@ export function GroupDetailsPage(): React.JSX.Element {
         <DeleteGroupDialog
           kind="user"
           groupName={group.group_name}
+          label={label}
           count={statistics.total_members}
           onClose={() => setDialog(null)}
           onDelete={handleDelete}

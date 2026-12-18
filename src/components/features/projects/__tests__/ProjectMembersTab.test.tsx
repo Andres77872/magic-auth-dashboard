@@ -5,9 +5,15 @@ import { ProjectMembersTab } from '../ProjectMembersTab';
 import type { UseProjectMembersReturn } from '@/hooks/useProjectDetails';
 import type { ProjectMember } from '@/types/project.types';
 
-const mocks = vi.hoisted(() => ({ useProjectMembers: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  useProjectMembers: vi.fn(),
+  isRoot: true,
+}));
 vi.mock('@/hooks/useProjectDetails', () => ({
   useProjectMembers: mocks.useProjectMembers,
+}));
+vi.mock('@/hooks/useUserType', () => ({
+  useUserType: () => ({ isRoot: mocks.isRoot }),
 }));
 
 function member(overrides: Partial<ProjectMember>): ProjectMember {
@@ -54,6 +60,7 @@ function renderTab(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.isRoot = true;
   mocks.useProjectMembers.mockReturnValue(
     state(
       [
@@ -95,6 +102,14 @@ describe('ProjectMembersTab', () => {
     );
   });
 
+  it('says a member without a verified primary email has none verified', () => {
+    mocks.useProjectMembers.mockReturnValue(state([member({ email: null })]));
+    renderTab();
+
+    expect(screen.getByText('No verified email')).toBeInTheDocument();
+    expect(screen.queryByText('No email')).not.toBeInTheDocument();
+  });
+
   it('filters by user type on the server and returns to the first page', () => {
     renderTab();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
@@ -128,5 +143,23 @@ describe('ProjectMembersTab', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(failed.refetch).toHaveBeenCalled();
+  });
+
+  it('offers the Root filter to root', () => {
+    renderTab();
+
+    expect(screen.getByRole('tab', { name: 'Root' })).toBeInTheDocument();
+  });
+
+  it('leaves the Root filter and root wording out for admins', () => {
+    mocks.isRoot = false;
+    renderTab();
+
+    expect(screen.queryByRole('tab', { name: 'Root' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Admin' })).toBeInTheDocument();
+    expect(screen.queryByText(/plus every root user/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/granted one of this project's project groups\./)
+    ).toBeInTheDocument();
   });
 });

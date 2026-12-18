@@ -28,10 +28,17 @@ import {
 import { useToast } from '@/hooks/useToast';
 import { getDefaultGroupRole } from '@/utils/default-groups';
 import { formatDate, formatNumber } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  storedNameHint,
+  userGroupLabel,
+} from '@/utils/group-display';
 import { ROUTES } from '@/utils/routes';
 import { cn } from '@/lib/utils';
 import type { ProjectGroupInfo } from '@/types/project.types';
 import type { UserGroup } from '@/types/group.types';
+import { GroupNameText } from '@/components/features/groups/GroupCells';
 import { AddToProjectGroupsDialog } from './AddToProjectGroupsDialog';
 
 interface ProjectGroupsTabProps {
@@ -40,6 +47,28 @@ interface ProjectGroupsTabProps {
   projectGroups: ProjectGroupInfo[];
   /** Reload the project details (its project groups) after a change. */
   onProjectGroupsChange: () => Promise<void>;
+}
+
+/**
+ * Whether a project group is this project's own default group: from
+ * api.auth's flags when the response has them, otherwise guessed from the
+ * `default_…` name (then `exact` is false).
+ */
+function ownDefaultGroup(
+  group: ProjectGroupInfo,
+  projectHash: string
+): { isDefault: boolean; exact: boolean } {
+  if (group.is_project_default !== undefined)
+    return {
+      isDefault:
+        group.is_project_default === true &&
+        group.scope_project?.project_hash === projectHash,
+      exact: true,
+    };
+  return {
+    isDefault: group.group_name.trim().toLowerCase().startsWith('default_'),
+    exact: false,
+  };
 }
 
 const PAGE_SIZE = 25;
@@ -112,7 +141,7 @@ export function ProjectGroupsTab({
     if (!removing) return;
     try {
       await membership.removeFromProjectGroup(removing.group_hash);
-      showToast(`Removed from ${removing.group_name}.`, 'success');
+      showToast(`Removed from ${projectGroupLabel(removing)}.`, 'success');
       setRemoving(null);
       await refreshAll();
     } catch (err) {
@@ -131,22 +160,33 @@ export function ProjectGroupsTab({
         key: 'group_name',
         header: 'User group',
         render: (_value, group) => {
-          const role = getDefaultGroupRole(group.group_name);
+          const label = userGroupLabel(group);
+          const storedName = storedNameHint(label, group.group_name);
+          const role =
+            group.default_role !== undefined
+              ? group.default_role
+              : getDefaultGroupRole(group.group_name);
+          const createdWith = group.scope_project?.project_name;
           return (
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
                 <Link
                   to={`${ROUTES.GROUPS}/${encodeURIComponent(group.group_hash)}`}
                   onClick={(event) => event.stopPropagation()}
+                  title={storedName ? `Stored name: ${storedName}` : undefined}
                   className="truncate text-[13px] font-medium text-foreground no-underline hover:underline"
                 >
-                  {group.group_name}
+                  {label}
                 </Link>
                 {role && (
                   <Badge
                     variant={role === 'admin' ? 'info' : 'secondary'}
                     size="sm"
-                    title="Named like the groups api.auth creates with a project"
+                    title={
+                      createdWith
+                        ? `Created with ${createdWith}`
+                        : 'Named like the groups api.auth creates with a project'
+                    }
                   >
                     {role === 'admin' ? 'Admin group' : 'Default'}
                   </Badge>
@@ -186,9 +226,9 @@ export function ProjectGroupsTab({
   );
 
   const pageRows = userGroups.userGroups.slice(offset, offset + PAGE_SIZE);
-  const isDefaultProjectGroup = removing
-    ? removing.group_name.trim().toLowerCase().startsWith('default_')
-    : false;
+  const removingDefault = removing
+    ? ownDefaultGroup(removing, projectHash)
+    : { isDefault: false, exact: false };
 
   return (
     <div className="space-y-6">
@@ -257,39 +297,50 @@ export function ProjectGroupsTab({
           />
         ) : (
           <ul className="m-0 list-none divide-y divide-border p-0">
-            {projectGroups.map((group) => (
-              <li
-                key={group.group_hash}
-                className="flex items-center gap-3 px-5 py-2.5"
-              >
-                <FolderTree
-                  className="h-4 w-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <Link
-                    to={`${ROUTES.PROJECT_GROUPS}/${encodeURIComponent(group.group_hash)}`}
-                    className="block truncate text-[13px] font-medium text-foreground no-underline hover:underline"
-                  >
-                    {group.group_name}
-                  </Link>
-                  {group.description && (
-                    <p className="m-0 truncate text-xs text-muted-foreground">
-                      {group.description}
-                    </p>
-                  )}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setRemoving(group)}
-                  disabled={membership.pending === group.group_hash}
-                  aria-label={`Remove from ${group.group_name}`}
+            {projectGroups.map((group) => {
+              const label = projectGroupLabel(group);
+              const storedName = storedNameHint(label, group.group_name);
+              const description = projectGroupDescription(
+                group,
+                group.description
+              );
+              return (
+                <li
+                  key={group.group_hash}
+                  className="flex items-center gap-3 px-5 py-2.5"
                 >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
+                  <FolderTree
+                    className="h-4 w-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={`${ROUTES.PROJECT_GROUPS}/${encodeURIComponent(group.group_hash)}`}
+                      title={
+                        storedName ? `Stored name: ${storedName}` : undefined
+                      }
+                      className="block truncate text-[13px] font-medium text-foreground no-underline hover:underline"
+                    >
+                      {label}
+                    </Link>
+                    {description && (
+                      <p className="m-0 truncate text-xs text-muted-foreground">
+                        {description}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setRemoving(group)}
+                    disabled={membership.pending === group.group_hash}
+                    aria-label={`Remove from ${label}`}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Panel>
@@ -393,11 +444,16 @@ export function ProjectGroupsTab({
           removing ? (
             <>
               User groups that reach {projectName} only through{' '}
-              <span className="font-mono">{removing.group_name}</span> lose
-              access, and their users&apos; sessions for this project are
+              <GroupNameText
+                label={projectGroupLabel(removing)}
+                storedName={removing.group_name}
+              />{' '}
+              lose access, and their users&apos; sessions for this project are
               revoked.
-              {isDefaultProjectGroup &&
-                ' This looks like the project’s default group: its admin_, user_ and readonly_ groups reach the project through it, so its administrators would lose admin scope.'}
+              {removingDefault.isDefault &&
+                (removingDefault.exact
+                  ? ' This is the project’s default group: its admin, user and read-only groups reach the project through it, so its administrators would lose admin scope.'
+                  : ' This looks like the project’s default group: its admin_, user_ and readonly_ groups reach the project through it, so its administrators would lose admin scope.')}
             </>
           ) : (
             ''

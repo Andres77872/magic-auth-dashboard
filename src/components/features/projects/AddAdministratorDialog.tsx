@@ -10,8 +10,11 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { GroupNameText } from '@/components/features/groups/GroupCells';
 import { UserAvatar } from '@/components/features/users/UserAvatar';
 import { userService } from '@/services/user.service';
+import { emailOrFallback } from '@/utils/user-display';
+import { formatNumber } from '@/utils/formatters';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/auth.types';
 
@@ -19,6 +22,8 @@ interface AddAdministratorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   groupName: string;
+  /** How the group is named when that differs from its stored name (see `@/utils/group-display`). */
+  groupLabel?: string;
   /** Users already in the group, hidden from the results. */
   existingUserHashes: string[];
   onAdd: (user: User) => Promise<void>;
@@ -36,12 +41,15 @@ export function AddAdministratorDialog({
   open,
   onOpenChange,
   groupName,
+  groupLabel = groupName,
   existingUserHashes,
   onAdd,
   isAdding,
 }: AddAdministratorDialogProps): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<User[] | null>(null);
+  /** Every admin user matching the search; the API returns at most `SEARCH_LIMIT`. */
+  const [matches, setMatches] = useState(0);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selected, setSelected] = useState<User | null>(null);
 
@@ -60,6 +68,9 @@ export function AddAdministratorDialog({
         .then((response) => {
           if (!active) return;
           setResults(response.users);
+          setMatches(
+            Math.max(response.total_matches ?? 0, response.users.length)
+          );
           setSearchError(null);
         })
         .catch((err: unknown) => {
@@ -79,6 +90,7 @@ export function AddAdministratorDialog({
   const reset = (): void => {
     setQuery('');
     setResults(null);
+    setMatches(0);
     setSearchError(null);
     setSelected(null);
   };
@@ -112,14 +124,15 @@ export function AddAdministratorDialog({
         <DialogHeader>
           <DialogTitle>Add administrator</DialogTitle>
           <DialogDescription>
-            Adds an admin user to <span className="font-mono">{groupName}</span>
-            , which makes them an administrator of this project.
+            Adds an admin user to{' '}
+            <GroupNameText label={groupLabel} storedName={groupName} />, which
+            makes them an administrator of this project.
           </DialogDescription>
         </DialogHeader>
 
         <Input
           aria-label="Search admin users"
-          placeholder="Search admin users by username or email"
+          placeholder="Search admin users by username, email or user hash"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -173,7 +186,7 @@ export function AddAdministratorDialog({
                           {user.username}
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">
-                          {user.email || 'No email'}
+                          {emailOrFallback(user.email)}
                         </span>
                       </span>
                       {isSelected && (
@@ -188,6 +201,16 @@ export function AddAdministratorDialog({
               })}
             </ul>
           )}
+          {query.trim().length >= 2 &&
+            !searchError &&
+            results !== null &&
+            matches > results.length && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Showing the first {formatNumber(results.length)} of{' '}
+                {formatNumber(matches)} matching admin users. Type more of the
+                name to narrow the list.
+              </p>
+            )}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">

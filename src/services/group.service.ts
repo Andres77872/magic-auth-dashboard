@@ -119,19 +119,20 @@ class GroupService {
       search: params.search?.trim(),
       sort_by: params.sort_by,
       sort_order: params.sort_order,
+      default_groups: params.default_groups,
     });
     if (!Array.isArray(res.user_groups)) throw unexpected('user groups');
     return { groups: res.user_groups, total: res.pagination?.total ?? null };
   }
 
-  /** Every active user group, paging through the backend's 1000-row cap. */
+  /** Every active user group in display order, paging through the backend's 1000-row cap. */
   async listAllGroups(): Promise<UserGroup[]> {
     const all: UserGroup[] = [];
     for (let offset = 0; ; offset += USER_GROUP_LIST_MAX) {
       const page = await this.listGroups({
         limit: USER_GROUP_LIST_MAX,
         offset,
-        sort_by: 'group_name',
+        sort_by: 'name',
       });
       all.push(...page.groups);
       if (page.groups.length < USER_GROUP_LIST_MAX) return all;

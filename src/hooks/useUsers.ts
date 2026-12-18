@@ -10,6 +10,8 @@ export interface UseUsersOptions {
   offset?: number;
   search?: string;
   userType?: UserType;
+  /** Only users who reach this project (its hash). */
+  projectFilter?: string;
   /** Include deactivated accounts (the API hides them by default). */
   includeInactive?: boolean;
   sortBy?: UserListParams['sort_by'];
@@ -32,6 +34,7 @@ export function useUsers({
   offset = 0,
   search,
   userType,
+  projectFilter,
   includeInactive = false,
   sortBy,
   sortOrder,
@@ -44,11 +47,21 @@ export function useUsers({
         offset,
         search: search?.trim() || undefined,
         user_type_filter: userType,
+        project_filter: projectFilter,
         include_inactive: includeInactive,
         sort_by: sortBy,
         sort_order: sortBy ? sortOrder : undefined,
       }),
-    [limit, offset, search, userType, includeInactive, sortBy, sortOrder]
+    [
+      limit,
+      offset,
+      search,
+      userType,
+      projectFilter,
+      includeInactive,
+      sortBy,
+      sortOrder,
+    ]
   );
 
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(

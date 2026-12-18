@@ -125,13 +125,16 @@ export function DashboardOverview(): React.JSX.Element {
             loading={isLoading}
             subValue={weeklyDelta(stats?.recent_activity.new_users_7d, 'users')}
           />
+          {/* `active_sessions` counts unexpired access tokens (`session:*`
+              keys), not sign-in sessions: an idle session holds none, and
+              each signed-in device holds its own. */}
           <StatCard
-            title="Active sessions"
+            title="Live access tokens"
             value={formatNumber(totals?.active_sessions)}
             icon={<Activity />}
             variant="success"
             loading={isLoading}
-            subValue="Live access tokens · 15-minute lifetime"
+            subValue="Unexpired tokens, not sign-in sessions"
           />
           <StatCard
             title="Projects"
@@ -172,6 +175,7 @@ export function DashboardOverview(): React.JSX.Element {
             healthError={health.error}
             isLoading={health.isLoading}
             billing={billing.metrics}
+            billingSyncIssues={billing.syncIssues}
             canViewDetails={isRoot}
             onRetry={() => void health.refetch()}
           />

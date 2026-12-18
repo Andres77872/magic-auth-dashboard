@@ -15,6 +15,12 @@ import { useAsyncData, useUserType } from '@/hooks';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { groupService } from '@/services/group.service';
 import { isProjectAdminGroupName } from '@/utils/default-groups';
+import { formatNumber } from '@/utils/formatters';
+import {
+  projectGroupLabel,
+  storedNameHint,
+  userGroupLabel,
+} from '@/utils/group-display';
 import { cn } from '@/lib/utils';
 
 interface AssignGroupModalProps {
@@ -45,7 +51,7 @@ function GroupReach({ groupHash }: { groupHash: string }): React.JSX.Element {
       </p>
     );
   }
-  const names = (grants.data ?? []).map((grant) => grant.group_name);
+  const names = (grants.data ?? []).map((grant) => projectGroupLabel(grant));
   return names.length === 0 ? (
     <p className="m-0 mt-2 text-xs text-warning-subtle-foreground">
       This group grants no project access yet, so the user won&apos;t reach any
@@ -87,12 +93,13 @@ export function AssignGroupModal({
       groupService.listGroups({
         search: debouncedSearch || undefined,
         limit: PAGE_SIZE,
-        sort_by: 'group_name',
+        sort_by: 'name',
       }),
     [debouncedSearch]
   );
   const groups = useAsyncData(fetchGroups, { enabled: isOpen });
   const list = groups.data?.groups ?? [];
+  const hiddenCount = Math.max(0, (groups.data?.total ?? 0) - list.length);
 
   return (
     <Dialog
@@ -117,7 +124,7 @@ export function AssignGroupModal({
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search user groups"
+              placeholder="Search by name, description or project"
               className="pl-9"
               aria-label="Search user groups"
               autoFocus
@@ -160,6 +167,8 @@ export function AssignGroupModal({
                 isProjectAdminGroupName(group.group_name) && !isRoot;
               const disabled = alreadyMember || rootOnly;
               const isSelected = selected === group.group_hash;
+              const label = userGroupLabel(group);
+              const storedName = storedNameHint(label, group.group_name);
               return (
                 <button
                   key={group.group_hash}
@@ -193,7 +202,14 @@ export function AssignGroupModal({
                         className="h-3.5 w-3.5 text-muted-foreground"
                         aria-hidden="true"
                       />
-                      <span className="truncate">{group.group_name}</span>
+                      <span
+                        className="truncate"
+                        title={
+                          storedName ? `Stored name: ${storedName}` : undefined
+                        }
+                      >
+                        {label}
+                      </span>
                       {typeof group.member_count === 'number' && (
                         <span className="font-mono text-[11px] font-normal text-muted-foreground">
                           {group.member_count}
@@ -221,9 +237,10 @@ export function AssignGroupModal({
           )}
         </div>
 
-        {list.length === PAGE_SIZE && (
+        {hiddenCount > 0 && (
           <p className="m-0 px-6 pt-2 text-xs text-muted-foreground">
-            Showing the first {PAGE_SIZE}. Search to narrow it down.
+            {formatNumber(hiddenCount)} more not shown. Search to narrow it
+            down.
           </p>
         )}
 

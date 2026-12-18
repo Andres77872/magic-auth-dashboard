@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { cn } from '@/lib/utils';
+import { APP_TITLE } from '@/utils/document-title';
 import { ROUTES } from '@/utils/routes';
 import {
   AccessModel,
@@ -195,6 +197,7 @@ function ClosingSection({
  */
 export function LandingPage(): React.JSX.Element {
   const { isAuthenticated } = useAuth();
+  useDocumentTitle(APP_TITLE);
   const consoleAction: ConsoleAction = isAuthenticated
     ? {
         to: ROUTES.HOME,

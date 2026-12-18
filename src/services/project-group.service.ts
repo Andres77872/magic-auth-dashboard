@@ -1,3 +1,4 @@
+import { ApiError } from '@/utils/error-handler';
 import { deleteJson, getJson, postFormJson, putFormJson, seg } from './request';
 import { groupService } from './group.service';
 import type {
@@ -10,6 +11,7 @@ import type {
   ProjectGroupDetails,
   ProjectGroupListResponse,
   ProjectGroupPage,
+  ProjectGroupUserGroupsResponse,
   UpdateGroupRequest,
   UpdatedGroup,
   UserGroup,
@@ -22,8 +24,23 @@ interface ProjectGroupDetailsBody {
   assigned_projects?: AssignedProject[];
 }
 
-/** Parallel requests used when aggregating user-group grants. */
+/** Backend cap for `GET /admin/project-groups/{hash}/user-groups?limit=`. */
+export const PROJECT_GROUP_USER_GROUPS_MAX = 1000;
+
+/** Parallel requests used when aggregating user-group grants (older api.auth). */
 const GRANT_LOOKUP_CONCURRENCY = 5;
+
+/**
+ * A 404 for the reverse-lookup route itself, from an api.auth version that
+ * predates it. An unknown project group is `NF_4003` and is not retried.
+ */
+function isMissingRoute(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 404 &&
+    error.code !== 'NF_4003'
+  );
+}
 
 function unexpected(what: string): Error {
   return new Error(
@@ -48,6 +65,7 @@ class ProjectGroupService {
         search: params.search?.trim(),
         sort_by: params.sort_by,
         sort_order: params.sort_order,
+        default_groups: params.default_groups,
       }
     );
     if (!Array.isArray(res.project_groups)) throw unexpected('project groups');
@@ -127,12 +145,40 @@ class ProjectGroupService {
   }
 
   /**
-   * User groups granted this project group. api.auth has no reverse lookup,
-   * so every user group's grants are read (5 at a time). Groups whose grants
-   * can't be read are counted in `uncheckedCount` instead of being dropped
-   * silently.
+   * User groups granted this project group, in display order: one request for
+   * up to 1000 of them, with `total` counting all. On api.auth versions
+   * without `GET /admin/project-groups/{hash}/user-groups` every user group's
+   * grants are read instead (see `scanUserGroupGrants`).
    */
   async getUserGroupsForProjectGroup(
+    projectGroupHash: string
+  ): Promise<UserGroupAccessResult> {
+    let res: ProjectGroupUserGroupsResponse;
+    try {
+      res = await getJson<ProjectGroupUserGroupsResponse>(
+        `/admin/project-groups/${seg(projectGroupHash)}/user-groups`,
+        { limit: PROJECT_GROUP_USER_GROUPS_MAX, sort_by: 'name' }
+      );
+    } catch (error) {
+      if (isMissingRoute(error))
+        return this.scanUserGroupGrants(projectGroupHash);
+      throw error;
+    }
+    if (!Array.isArray(res.user_groups))
+      throw unexpected('the user groups with access');
+    return {
+      userGroups: res.user_groups,
+      total: res.pagination?.total ?? res.user_groups.length,
+      uncheckedCount: 0,
+    };
+  }
+
+  /**
+   * The same list from every user group's grants (5 requests at a time), for
+   * api.auth versions without the reverse lookup. Groups whose grants can't
+   * be read are counted in `uncheckedCount` instead of being dropped silently.
+   */
+  private async scanUserGroupGrants(
     projectGroupHash: string
   ): Promise<UserGroupAccessResult> {
     const allGroups = await groupService.listAllGroups();
@@ -159,7 +205,7 @@ class ProjectGroupService {
       });
     }
 
-    return { userGroups, uncheckedCount };
+    return { userGroups, total: userGroups.length, uncheckedCount };
   }
 }
 

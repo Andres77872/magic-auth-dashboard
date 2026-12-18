@@ -26,6 +26,10 @@ import {
 import { useBillingMetrics } from '@/hooks/dashboard/useBillingMetrics';
 import { cn } from '@/lib/utils';
 import {
+  billingAttention,
+  describeBillingAttention,
+} from '@/utils/billing-attention';
+import {
   formatDateTime,
   formatNumber,
   formatRelativeTime,
@@ -207,9 +211,7 @@ export function BillingGroupsPage(): React.JSX.Element {
     metrics.refetch();
   };
   const m = metrics.metrics;
-  const attention = m
-    ? m.catalog_failed + (m.webhook_secret_missing_active_groups ?? 0)
-    : undefined;
+  const attention = m ? billingAttention(m) : null;
 
   return (
     <PageContainer>
@@ -276,13 +278,11 @@ export function BillingGroupsPage(): React.JSX.Element {
           />
           <StatCard
             title="Needs attention"
-            value={formatNumber(attention)}
+            value={formatNumber(attention?.total)}
             loading={metrics.isLoading}
-            variant={attention ? 'warning' : 'success'}
+            variant={attention?.total ? 'warning' : 'success'}
             subValue={
-              m
-                ? `${formatNumber(m.catalog_failed)} failed items · ${formatNumber(m.webhook_secret_missing_active_groups ?? 0)} missing webhook secrets`
-                : undefined
+              attention ? describeBillingAttention(attention) : undefined
             }
           />
         </section>

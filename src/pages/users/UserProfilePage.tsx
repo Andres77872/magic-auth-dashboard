@@ -30,6 +30,7 @@ import {
 } from '@/hooks';
 import { formatDate, formatRelativeTime } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
+import { emailOrFallback, reachesAllProjects } from '@/utils/user-display';
 
 const TABS = ['overview', 'access', 'permissions', 'activity'] as const;
 
@@ -57,7 +58,7 @@ export function UserProfilePage(): React.JSX.Element {
   const { userHash } = useParams<{ userHash: string }>();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
-  const { userType } = useUserType();
+  const { userType, isRoot } = useUserType();
   const { user, isLoading, isRefreshing, error, notFound, refetch } =
     useUserProfileDetails(userHash);
   const [activeTab, setTab] = useTabParam(TABS, 'overview');
@@ -103,6 +104,9 @@ export function UserProfilePage(): React.JSX.Element {
   }
 
   const isSelf = currentUser?.user_hash === user.user_hash;
+  // The API lists effective permissions to root and to the user themself; an
+  // admin looking at someone else gets an empty list under every project.
+  const permissionsHidden = !isRoot && !isSelf;
   const caps = getUserCapabilities(
     { userType, userHash: currentUser?.user_hash },
     {
@@ -143,8 +147,8 @@ export function UserProfilePage(): React.JSX.Element {
         }
         subtitle={
           <>
-            {user.email || 'No contact email'} · Joined{' '}
-            {formatDate(user.created_at)} ·{' '}
+            {emailOrFallback(user.email)} · Joined {formatDate(user.created_at)}{' '}
+            ·{' '}
             {user.last_login
               ? `Last signed in ${formatRelativeTime(user.last_login)}`
               : 'Never signed in'}
@@ -173,12 +177,20 @@ export function UserProfilePage(): React.JSX.Element {
         <StatCard
           title="Projects"
           value={projects.length}
-          subValue="Reachable through groups"
+          subValue={
+            reachesAllProjects(user)
+              ? 'Every active project, as root'
+              : 'Reachable through groups'
+          }
         />
         <StatCard
           title="Permissions"
-          value={permissionTotal}
-          subValue="Distinct, across projects"
+          value={permissionsHidden ? 'Hidden' : permissionTotal}
+          subValue={
+            permissionsHidden
+              ? 'Only root can see them'
+              : 'Distinct, across projects'
+          }
         />
         <StatCard
           title="Last sign-in"
@@ -225,7 +237,11 @@ export function UserProfilePage(): React.JSX.Element {
           />
         )}
         {activeTab === 'permissions' && (
-          <UserPermissionsPanels user={user} canManage={caps.canManageAccess} />
+          <UserPermissionsPanels
+            user={user}
+            canManage={caps.canManageAccess}
+            permissionsHidden={permissionsHidden}
+          />
         )}
         {activeTab === 'activity' && <UserActivityPanel user={user} />}
       </div>

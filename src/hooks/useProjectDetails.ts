@@ -10,6 +10,7 @@ import { projectGroupService } from '@/services/project-group.service';
 import { globalRolesService } from '@/services/global-roles.service';
 import { permissionAssignmentsService } from '@/services/permission-assignments.service';
 import { useAsyncData } from './useAsyncData';
+import { useDebouncedValue } from './useDebouncedValue';
 import type {
   ProjectActivityEntry,
   ProjectDetailsData,
@@ -168,10 +169,10 @@ export function useProjectUserGroups(
 /**
  * Candidates for the project's administrator group. api.auth creates one
  * `admin_<internal project id>` user group per project and treats membership
- * of it (for admin-type users) as admin assignment. The dashboard never sees
- * internal ids, so it relies on the backend's `admin_` naming convention and
- * lets the operator choose when another project's admin group also reaches
- * this project through a shared project group.
+ * of it (for admin-type users) as admin assignment. Without
+ * {@link findProjectAdminGroup}'s answer the dashboard can only go by the
+ * `admin_` prefix, and lets the operator choose when another project's admin
+ * group also reaches this project through a shared project group.
  */
 export function findAdminGroupCandidates(userGroups: UserGroup[]): UserGroup[] {
   return userGroups.filter((group) =>
@@ -179,10 +180,25 @@ export function findAdminGroupCandidates(userGroups: UserGroup[]): UserGroup[] {
   );
 }
 
-// Project-group membership --------------------------------------------------------
+/**
+ * The admin group created with this project, as api.auth identifies it
+ * (`default_role` `admin` and `scope_project` this project). Null when the
+ * response doesn't say, e.g. on api.auth versions without those fields.
+ */
+export function findProjectAdminGroup(
+  userGroups: UserGroup[],
+  projectHash: string
+): UserGroup | null {
+  return (
+    userGroups.find(
+      (group) =>
+        group.default_role === 'admin' &&
+        group.scope_project?.project_hash === projectHash
+    ) ?? null
+  );
+}
 
-/** api.auth's maximum page for `GET /admin/project-groups`. */
-const PROJECT_GROUP_LIST_MAX = 1000;
+// Project-group membership --------------------------------------------------------
 
 export interface AddToProjectGroupsResult {
   added: string[];
@@ -255,18 +271,39 @@ export function useProjectGroupMembership(
 
 const NO_PROJECT_GROUP_OPTIONS: ProjectGroup[] = [];
 
-/** Every project group (sorted by name), loaded when `enabled`, for the "add to project group" picker. */
+/** How many project groups the "add to project group" picker loads per search. */
+export const PROJECT_GROUP_OPTIONS_LIMIT = 100;
+
+export interface UseProjectGroupOptionsReturn extends AsyncFlags {
+  /** The first `PROJECT_GROUP_OPTIONS_LIMIT` matches, sorted by name. */
+  projectGroups: ProjectGroup[];
+  /** Every project group matching the search; more than `projectGroups` when cut. */
+  total: number | undefined;
+  searchInput: string;
+  setSearchInput: (value: string) => void;
+  /** The search the list was requested for (trimmed and debounced). */
+  search: string;
+}
+
+/**
+ * Project groups for the "add to project group" picker: the first page of a
+ * debounced server search (`GET /admin/project-groups`), loaded when `enabled`.
+ * Responses to an older search are dropped by `useAsyncData`.
+ */
 export function useProjectGroupOptions(
   enabled: boolean
-): AsyncFlags & { projectGroups: ProjectGroup[] } {
+): UseProjectGroupOptionsReturn {
+  const [searchInput, setSearchInput] = useState('');
+  const search = useDebouncedValue(searchInput.trim(), 300);
   const fetcher = useCallback(
     () =>
       projectGroupService.listProjectGroups({
-        limit: PROJECT_GROUP_LIST_MAX,
+        limit: PROJECT_GROUP_OPTIONS_LIMIT,
         offset: 0,
-        sort_by: 'group_name',
+        search: search || undefined,
+        sort_by: 'name',
       }),
-    []
+    [search]
   );
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
@@ -274,6 +311,10 @@ export function useProjectGroupOptions(
   );
   return {
     projectGroups: data?.projectGroups ?? NO_PROJECT_GROUP_OPTIONS,
+    total: data?.total,
+    searchInput,
+    setSearchInput,
+    search,
     error,
     isLoading,
     isRefreshing,

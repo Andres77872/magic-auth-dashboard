@@ -102,6 +102,18 @@ describe('AssignGroupModal', () => {
     expect(await screen.findByText(/Grants All products/)).toBeInTheDocument();
   });
 
+  it('lists groups in display order and says how many more the search can reach', async () => {
+    service.listGroups.mockResolvedValue({ groups, total: 103 });
+    renderModal();
+
+    expect(
+      await screen.findByText('100 more not shown. Search to narrow it down.')
+    ).toBeInTheDocument();
+    expect(service.listGroups).toHaveBeenCalledWith(
+      expect.objectContaining({ sort_by: 'name' })
+    );
+  });
+
   it('searches on the server', async () => {
     renderModal();
     await screen.findByRole('radio', { name: /Engineering/ });

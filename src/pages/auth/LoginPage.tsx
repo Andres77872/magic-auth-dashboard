@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import { SignInForm } from '@/components/auth/SignInForm';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { API_CONFIG } from '@/utils/constants';
+import { documentTitle } from '@/utils/document-title';
 import { ROUTES } from '@/utils/routes';
 
 const HIGHLIGHTS = [
@@ -25,6 +27,7 @@ const HIGHLIGHTS = [
 /** Sign-in screen for root and admin operators. */
 export function LoginPage(): React.JSX.Element {
   const { resolvedTheme, toggleTheme } = useTheme();
+  useDocumentTitle(documentTitle('Sign in'));
 
   return (
     <div className="grid min-h-screen grid-cols-1 bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

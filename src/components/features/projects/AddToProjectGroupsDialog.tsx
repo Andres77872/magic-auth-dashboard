@@ -14,8 +14,13 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useProjectGroupOptions } from '@/hooks/useProjectDetails';
-import { formatCount } from '@/utils/formatters';
+import { formatCount, formatNumber } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+} from '@/utils/group-display';
 import { ROUTES } from '@/utils/routes';
+import { cn } from '@/lib/utils';
 
 interface AddToProjectGroupsDialogProps {
   open: boolean;
@@ -27,7 +32,11 @@ interface AddToProjectGroupsDialogProps {
   isAdding: boolean;
 }
 
-/** Multi-select of project groups that don't contain the project yet. */
+/**
+ * Multi-select of project groups that don't contain the project yet. The API
+ * searches (name, description or project) and returns the first 100 matches,
+ * sorted by name; selections made under an earlier search are kept.
+ */
 export function AddToProjectGroupsDialog({
   open,
   onOpenChange,
@@ -36,25 +45,43 @@ export function AddToProjectGroupsDialog({
   onAdd,
   isAdding,
 }: AddToProjectGroupsDialogProps): React.JSX.Element {
-  const { projectGroups, isLoading, error, refetch, isRefreshing } =
-    useProjectGroupOptions(open);
+  const {
+    projectGroups,
+    total,
+    searchInput,
+    setSearchInput,
+    search,
+    isLoading,
+    error,
+    refetch,
+    isRefreshing,
+  } = useProjectGroupOptions(open);
   const [selected, setSelected] = useState<string[]>([]);
-  const [filter, setFilter] = useState('');
 
-  const term = filter.trim().toLowerCase();
-  const available = projectGroups.filter(
-    (group) =>
-      !assignedGroupHashes.includes(group.group_hash) &&
-      (!term ||
-        group.group_name.toLowerCase().includes(term) ||
-        (group.description ?? '').toLowerCase().includes(term))
-  );
+  const available = projectGroups
+    .filter((group) => !assignedGroupHashes.includes(group.group_hash))
+    .map((group) => ({
+      group,
+      label: projectGroupLabel(group),
+      description: projectGroupDescription(group, group.description),
+    }));
+  const moreMatches = total !== undefined && total > projectGroups.length;
+  const emptyMessage =
+    projectGroups.length === 0
+      ? search
+        ? 'No project groups match this search.'
+        : 'No project groups exist yet.'
+      : moreMatches
+        ? 'The project is already in every project group shown. Search to find others.'
+        : search
+          ? 'The project is already in every matching project group.'
+          : 'The project is already in every project group.';
 
   const close = (next: boolean): void => {
     if (isAdding) return;
     if (!next) {
       setSelected([]);
-      setFilter('');
+      setSearchInput('');
     }
     onOpenChange(next);
   };
@@ -70,7 +97,7 @@ export function AddToProjectGroupsDialog({
     try {
       await onAdd(selected);
       setSelected([]);
-      setFilter('');
+      setSearchInput('');
     } catch {
       // The caller reports failures and keeps the dialog open.
     }
@@ -88,15 +115,22 @@ export function AddToProjectGroupsDialog({
         </DialogHeader>
 
         <Input
-          aria-label="Filter project groups"
-          placeholder="Filter by name or description"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
+          type="search"
+          aria-label="Search project groups"
+          placeholder="Search by name, description or project"
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
           leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
           fullWidth
         />
 
-        <div className="max-h-[360px] min-h-[160px] overflow-y-auto rounded-md border border-border">
+        <div
+          className={cn(
+            'max-h-[360px] min-h-[160px] overflow-y-auto rounded-md border border-border transition-opacity',
+            isRefreshing && 'opacity-70'
+          )}
+          aria-busy={isLoading || isRefreshing}
+        >
           {isLoading ? (
             <div className="space-y-3 p-4" aria-hidden="true">
               {Array.from({ length: 4 }).map((_, index) => (
@@ -123,9 +157,7 @@ export function AddToProjectGroupsDialog({
           ) : available.length === 0 ? (
             <div className="flex flex-col items-center gap-2 p-6 text-center">
               <p className="m-0 text-[13px] text-muted-foreground">
-                {term
-                  ? 'No project groups match this filter.'
-                  : 'The project is already in every project group.'}
+                {emptyMessage}
               </p>
               <Link
                 to={`${ROUTES.GROUPS}?tab=project-groups`}
@@ -136,7 +168,7 @@ export function AddToProjectGroupsDialog({
             </div>
           ) : (
             <ul className="m-0 list-none divide-y divide-border p-0">
-              {available.map((group) => {
+              {available.map(({ group, label, description }) => {
                 const checkboxId = `add-project-group-${group.group_hash}`;
                 return (
                   <li
@@ -154,12 +186,19 @@ export function AddToProjectGroupsDialog({
                       htmlFor={checkboxId}
                       className="min-w-0 flex-1 cursor-pointer"
                     >
-                      <span className="block truncate text-[13px] font-medium text-foreground">
-                        {group.group_name}
+                      <span
+                        className="block truncate text-[13px] font-medium text-foreground"
+                        title={
+                          label === group.group_name
+                            ? undefined
+                            : `Stored name: ${group.group_name}`
+                        }
+                      >
+                        {label}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {formatCount(group.project_count, 'project')}
-                        {group.description ? ` · ${group.description}` : ''}
+                        {description ? ` · ${description}` : ''}
                       </span>
                     </label>
                   </li>
@@ -168,6 +207,14 @@ export function AddToProjectGroupsDialog({
             </ul>
           )}
         </div>
+        {!isLoading && !error && moreMatches && (
+          <p className="m-0 text-xs text-muted-foreground">
+            Showing the first {formatNumber(projectGroups.length)} of{' '}
+            {formatNumber(total)}{' '}
+            {search ? 'matching project groups' : 'project groups'}. Search to
+            find others.
+          </p>
+        )}
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button

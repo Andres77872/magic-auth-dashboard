@@ -72,6 +72,7 @@ describe('BillingAttachProjectsModal', () => {
     expect(projectService.getProjects).toHaveBeenCalledWith({
       limit: 500,
       search: undefined,
+      sort_by: 'name',
     });
   });
 

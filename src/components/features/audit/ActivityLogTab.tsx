@@ -4,8 +4,8 @@
  * export of exactly what the filters match.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { History } from 'lucide-react';
 import { DataView } from '@/components/common/DataView';
 import type { DataViewColumn } from '@/components/common/DataView.types';
@@ -17,6 +17,10 @@ import { EntityCombobox } from '@/components/features/shared-pickers';
 import { useActivityLogs, useActivityTypes } from '@/hooks/audit/useAuditData';
 import { getActivityLabel, getActivitySummary } from '@/utils/activity';
 import { formatDateTime, formatRelativeTime } from '@/utils/formatters';
+import {
+  ACTIVITY_DAYS_PARAM,
+  ACTIVITY_SCOPE_PARAMS,
+} from '@/utils/audit-links';
 import { ROUTES } from '@/utils/routes';
 import { cn } from '@/lib/utils';
 import type {
@@ -27,6 +31,7 @@ import type {
 import { ActivityDetailPanel } from './ActivityDetailPanel';
 import { ActivityExport } from './ActivityExport';
 import { DaysSelect, FilterChip, RefreshButton } from './AuditFilterControls';
+import { DAY_OPTIONS } from './audit-format';
 
 export interface ActivityLogTabProps {
   className?: string;
@@ -38,6 +43,85 @@ const DEFAULT_DAYS = 30;
 interface ScopeFilter {
   id: string;
   label: string;
+}
+
+interface UrlFilterChanges {
+  user?: ScopeFilter | null;
+  project?: ScopeFilter | null;
+  /** `null` restores the default range. */
+  days?: number | null;
+}
+
+function parseDays(raw: string | null): number {
+  const days = Number(raw);
+  return DAY_OPTIONS.some((option) => option.value === days)
+    ? days
+    : DEFAULT_DAYS;
+}
+
+/**
+ * The user, project and time-range filters live in the URL (see
+ * `ACTIVITY_SCOPE_PARAMS`), so links from other pages open a filtered log.
+ * `update` applies every change in one navigation: React Router does not queue
+ * functional updates, so two calls in one event would lose the first.
+ */
+function useUrlFilters(): {
+  user: ScopeFilter | null;
+  project: ScopeFilter | null;
+  days: number;
+  update: (changes: UrlFilterChanges) => void;
+} {
+  const [params, setParams] = useSearchParams();
+  const userId = params.get(ACTIVITY_SCOPE_PARAMS.user.id);
+  const userLabel = params.get(ACTIVITY_SCOPE_PARAMS.user.label);
+  const projectId = params.get(ACTIVITY_SCOPE_PARAMS.project.id);
+  const projectLabel = params.get(ACTIVITY_SCOPE_PARAMS.project.label);
+  const user = useMemo(
+    () => (userId ? { id: userId, label: userLabel || userId } : null),
+    [userId, userLabel]
+  );
+  const project = useMemo(
+    () =>
+      projectId ? { id: projectId, label: projectLabel || projectId } : null,
+    [projectId, projectLabel]
+  );
+  const update = useCallback(
+    (changes: UrlFilterChanges) => {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const kind of ['user', 'project'] as const) {
+            if (!(kind in changes)) continue;
+            const scope = changes[kind];
+            const names = ACTIVITY_SCOPE_PARAMS[kind];
+            if (scope) {
+              next.set(names.id, scope.id);
+              next.set(names.label, scope.label);
+            } else {
+              next.delete(names.id);
+              next.delete(names.label);
+            }
+          }
+          if ('days' in changes) {
+            if (changes.days == null || changes.days === DEFAULT_DAYS) {
+              next.delete(ACTIVITY_DAYS_PARAM);
+            } else {
+              next.set(ACTIVITY_DAYS_PARAM, String(changes.days));
+            }
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setParams]
+  );
+  return {
+    user,
+    project,
+    days: parseDays(params.get(ACTIVITY_DAYS_PARAM)),
+    update,
+  };
 }
 
 function NoRowClick({
@@ -165,9 +249,12 @@ export function ActivityLogTab({
   const [activityType, setActivityType] = useState<string | undefined>(
     undefined
   );
-  const [days, setDays] = useState(DEFAULT_DAYS);
-  const [userScope, setUserScope] = useState<ScopeFilter | null>(null);
-  const [projectScope, setProjectScope] = useState<ScopeFilter | null>(null);
+  const {
+    user: userScope,
+    project: projectScope,
+    days,
+    update: updateUrlFilters,
+  } = useUrlFilters();
   const [limit, setLimit] = useState(PAGE_SIZES[0]);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<ActivityLog | null>(null);
@@ -221,9 +308,7 @@ export function ActivityLogTab({
       setSearchInput('');
       setSearch('');
       setActivityType(undefined);
-      setDays(DEFAULT_DAYS);
-      setUserScope(null);
-      setProjectScope(null);
+      updateUrlFilters({ user: null, project: null, days: null });
     });
 
   if (error && activities.length === 0 && !isLoading) {
@@ -245,6 +330,11 @@ export function ActivityLogTab({
         className
       )}
     >
+      {error && (
+        <p className="mb-3 text-xs text-destructive" role="alert">
+          The activity log could not be refreshed: {error}
+        </p>
+      )}
       <DataView<ActivityLog>
         data={activities}
         columns={COLUMNS}
@@ -272,20 +362,26 @@ export function ActivityLogTab({
             </div>
             <DaysSelect
               value={days}
-              onChange={(next) => setFilter(() => setDays(next))}
+              onChange={(next) =>
+                setFilter(() => updateUrlFilters({ days: next }))
+              }
             />
             {userScope && (
               <FilterChip
                 label="User"
                 value={userScope.label}
-                onRemove={() => setFilter(() => setUserScope(null))}
+                onRemove={() =>
+                  setFilter(() => updateUrlFilters({ user: null }))
+                }
               />
             )}
             {projectScope && (
               <FilterChip
                 label="Project"
                 value={projectScope.label}
-                onRemove={() => setFilter(() => setProjectScope(null))}
+                onRemove={() =>
+                  setFilter(() => updateUrlFilters({ project: null }))
+                }
               />
             )}
           </>
@@ -354,12 +450,16 @@ export function ActivityLogTab({
         onClose={() => setSelected(null)}
         onFilterUser={(user) => {
           setSelected(null);
-          setFilter(() => setUserScope({ id: user.id, label: user.username }));
+          setFilter(() =>
+            updateUrlFilters({ user: { id: user.id, label: user.username } })
+          );
         }}
         onFilterProject={(project) => {
           setSelected(null);
           setFilter(() =>
-            setProjectScope({ id: project.id, label: project.name })
+            updateUrlFilters({
+              project: { id: project.id, label: project.name },
+            })
           );
         }}
       />

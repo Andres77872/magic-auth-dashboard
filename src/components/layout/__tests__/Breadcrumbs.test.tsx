@@ -79,4 +79,20 @@ describe('Breadcrumbs', () => {
       'aria-current'
     );
   });
+
+  it('names the browser tab after the page, most specific first', () => {
+    renderAt('/');
+    expect(document.title).toBe('Overview · Magic Auth');
+
+    renderAt('/users/usr-1', 'ana');
+    expect(document.title).toBe('ana · Users · Magic Auth');
+
+    renderAt('/permissions?tab=permission-groups');
+    expect(document.title).toBe(
+      'Permission groups · Roles & permissions · Magic Auth'
+    );
+
+    renderAt('/system/patreon');
+    expect(document.title).toBe('Patreon · System · Magic Auth');
+  });
 });

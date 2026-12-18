@@ -70,6 +70,7 @@ beforeEach(() => {
     'getUserGroupsForProjectGroup'
   ).mockResolvedValue({
     userGroups: [adminGroup, supportGroup],
+    total: 2,
     uncheckedCount: 0,
   });
 });
@@ -151,12 +152,73 @@ describe('ProjectGroupDetailsPage', () => {
     );
   });
 
+  it('searches and filters the user groups with access without asking the server again', async () => {
+    const lookup = vi
+      .spyOn(projectGroupService, 'getUserGroupsForProjectGroup')
+      .mockResolvedValue({
+        userGroups: [
+          {
+            ...adminGroup,
+            scope_project: { project_hash: 'P-1', project_name: 'Shop' },
+            default_role: 'admin',
+          },
+          supportGroup,
+        ],
+        total: 2,
+        uncheckedCount: 0,
+      });
+    renderGroupRoutes('/groups/project-groups/PG-1?tab=user-groups');
+    expect(
+      await screen.findByText('Shop · Administrators')
+    ).toBeInTheDocument();
+    const search = screen.getByRole('searchbox', {
+      name: 'Search by name, description or project',
+    });
+
+    fireEvent.change(search, { target: { value: 'shop admin' } });
+    expect(screen.getByText('Shop · Administrators')).toBeInTheDocument();
+    expect(screen.queryByText('support')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'atlas' } });
+    expect(
+      screen.getByText('No user groups with access match “atlas”')
+    ).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+    expect(screen.queryByText('Shop · Administrators')).not.toBeInTheDocument();
+    expect(screen.getByText('support')).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when only the first user groups with access were loaded', async () => {
+    vi.spyOn(
+      projectGroupService,
+      'getUserGroupsForProjectGroup'
+    ).mockResolvedValue({
+      userGroups: [adminGroup, supportGroup],
+      total: 1500,
+      uncheckedCount: 0,
+    });
+    renderGroupRoutes('/groups/project-groups/PG-1?tab=user-groups');
+
+    expect(
+      await screen.findByText(
+        'Showing the first 2 of 1,500 user groups by name. Search and filters apply to these.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Showing 1–2 of 2 user groups')
+    ).toBeInTheDocument();
+  });
+
   it('warns when some user groups could not be checked', async () => {
     vi.spyOn(
       projectGroupService,
       'getUserGroupsForProjectGroup'
     ).mockResolvedValue({
       userGroups: [supportGroup],
+      total: 1,
       uncheckedCount: 3,
     });
     renderGroupRoutes('/groups/project-groups/PG-1?tab=user-groups');

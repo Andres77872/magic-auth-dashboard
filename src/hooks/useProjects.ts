@@ -1,25 +1,23 @@
-import { useCallback, useMemo, useState } from 'react';
-import {
-  PROJECT_LIST_MAX_LIMIT,
-  projectService,
-} from '@/services/project.service';
+import { useCallback, useState } from 'react';
+import { projectService } from '@/services/project.service';
 import { useAsyncData } from './useAsyncData';
 import type {
   CreateProjectRequest,
   DeleteProjectResult,
   ProjectInfo,
   ProjectListResponse,
+  ProjectListSortField,
   ProjectSummary,
   UpdateProjectRequest,
 } from '@/types/project.types';
 
-export type ProjectSortKey = 'project_name' | 'access_level';
+export type ProjectSortKey = ProjectListSortField;
 export type SortOrder = 'asc' | 'desc';
 
 export interface UseProjectsOptions {
-  /** Server-side search (name or description). Debounce before passing it in. */
+  /** Words to find in the name, description or hash. Debounce before passing it in. */
   search?: string;
-  /** Zero-based offset into the loaded list. */
+  /** Zero-based offset of the page. */
   offset?: number;
   limit?: number;
   sortBy?: ProjectSortKey;
@@ -28,58 +26,27 @@ export interface UseProjectsOptions {
 }
 
 export interface UseProjectsReturn {
-  /** The requested page of the (sorted) list. */
+  /** The requested page. */
   projects: ProjectSummary[];
-  /** Offset actually shown: clamped to the last page when the requested one is past the end. */
-  offset: number;
-  /** Number of projects loaded for this search. */
+  /** Every project matching the search that the caller can see. */
   total: number;
-  /**
-   * True when the API may hold more projects than were loaded (the window is
-   * capped at the API maximum of 500). Ask the operator to narrow the search.
-   */
-  truncated: boolean;
+  /** Whether another page follows this one. */
+  hasMore: boolean;
   isLoading: boolean;
   isRefreshing: boolean;
   error: string | null;
   refetch: () => Promise<void>;
 }
 
-const collator = new Intl.Collator('en', {
-  sensitivity: 'base',
-  numeric: true,
-});
-
-function sortProjects(
-  projects: ProjectSummary[],
-  sortBy: ProjectSortKey,
-  sortOrder: SortOrder
-): ProjectSummary[] {
-  const direction = sortOrder === 'desc' ? -1 : 1;
-  return [...projects].sort((a, b) => {
-    const primary = collator.compare(a[sortBy], b[sortBy]);
-    // Ties fall back to name order, always ascending.
-    return primary !== 0
-      ? primary * direction
-      : collator.compare(a.project_name, b.project_name);
-  });
-}
-
 /**
- * The projects the caller can see, paged and sorted in the browser.
- *
- * `GET /projects` cannot be paged reliably from the client for root callers:
- * their `pagination.total` is only the length of the returned page, `has_more`
- * is always false, `offset` is ignored while searching, and the route has no
- * sort parameters. So one window of up to 500 projects (the API maximum) is
- * loaded per search and sliced here. For admins `has_more` is accurate; for
- * root a full window means more projects may exist, which `truncated` reports.
+ * One page of the projects the caller can see (`GET /projects`). The API
+ * searches, sorts and counts, so every page and total covers the whole list.
  */
 export function useProjects({
   search = '',
   offset = 0,
   limit = 25,
-  sortBy = 'project_name',
+  sortBy = 'name',
   sortOrder = 'asc',
   enabled = true,
 }: UseProjectsOptions = {}): UseProjectsReturn {
@@ -87,38 +54,23 @@ export function useProjects({
   const fetcher = useCallback(
     (): Promise<ProjectListResponse> =>
       projectService.getProjects({
-        limit: PROJECT_LIST_MAX_LIMIT,
-        offset: 0,
+        limit,
+        offset,
         search: query || undefined,
+        sort_by: sortBy,
+        sort_order: sortOrder,
       }),
-    [query]
+    [query, limit, offset, sortBy, sortOrder]
   );
   const { data, error, isLoading, isRefreshing, refetch } = useAsyncData(
     fetcher,
     { enabled }
   );
 
-  const sorted = useMemo(
-    () => (data ? sortProjects(data.projects, sortBy, sortOrder) : []),
-    [data, sortBy, sortOrder]
-  );
-  const shownOffset =
-    sorted.length > 0 && offset >= sorted.length
-      ? Math.floor((sorted.length - 1) / limit) * limit
-      : offset;
-  const projects = useMemo(
-    () => sorted.slice(shownOffset, shownOffset + limit),
-    [sorted, shownOffset, limit]
-  );
-  const truncated = data
-    ? data.pagination.has_more || data.projects.length >= PROJECT_LIST_MAX_LIMIT
-    : false;
-
   return {
-    projects,
-    offset: shownOffset,
-    total: sorted.length,
-    truncated,
+    projects: data?.projects ?? [],
+    total: data?.pagination.total ?? 0,
+    hasMore: data?.pagination.has_more ?? false,
     isLoading,
     isRefreshing,
     error,

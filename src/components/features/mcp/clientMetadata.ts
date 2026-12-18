@@ -1,5 +1,8 @@
 import type { ClientDocument } from '@/types/mcp.types';
 
+// The issuer stores the complete ASCII URL, including Gemini's connection ID.
+export const MAX_CLIENT_ID_LENGTH = 255;
+
 export function lines(value: string): string[] {
   return [
     ...new Set(
@@ -40,13 +43,14 @@ export function previewDocument(source: string, text: string): DocumentPreview {
     const url = new URL(source);
     if (
       !source.startsWith('https://') ||
+      /[^!-~]/.test(source) ||
       url.username ||
       url.password ||
       url.search ||
       url.hash ||
       url.pathname === '/' ||
       /[\s*?#\\]/.test(source) ||
-      source.length > 100
+      source.length > MAX_CLIENT_ID_LENGTH
     ) {
       return {
         error: 'Use the exact HTTPS URL of the public metadata document.',

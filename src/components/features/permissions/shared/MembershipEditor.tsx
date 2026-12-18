@@ -5,12 +5,23 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks';
 
+/**
+ * Where a catalog stands. Until it has loaded (and while it is failing), an
+ * empty result computed from it is a guess, so say "loading" or the error.
+ */
+export interface CatalogStatus {
+  isLoading: boolean;
+  error: string | null;
+}
+
 interface MembershipEditorProps<T> {
   title: string;
   description?: string;
   assigned: T[];
   /** Every item that could be assigned; already-assigned ones are filtered out. */
   catalog: T[];
+  /** The catalog's load state; the picker waits for it. */
+  catalogStatus?: CatalogStatus;
   getKey: (item: T) => string;
   getLabel: (item: T) => string;
   getSecondary?: (item: T) => string | null | undefined;
@@ -31,6 +42,7 @@ export function MembershipEditor<T>({
   description,
   assigned,
   catalog,
+  catalogStatus,
   getKey,
   getLabel,
   getSecondary,
@@ -44,6 +56,9 @@ export function MembershipEditor<T>({
   noun,
 }: MembershipEditorProps<T>): React.JSX.Element {
   const { showToast } = useToast();
+  const catalogUnavailable = Boolean(
+    catalogStatus?.isLoading || catalogStatus?.error
+  );
   const [selected, setSelected] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -55,8 +70,12 @@ export function MembershipEditor<T>({
     () =>
       catalog
         .filter((item) => !assignedKeys.has(getKey(item)))
-        .map((item) => ({ value: getKey(item), label: getLabel(item) })),
-    [catalog, assignedKeys, getKey, getLabel]
+        .map((item) => ({
+          value: getKey(item),
+          label: getLabel(item),
+          description: getSecondary?.(item) ?? undefined,
+        })),
+    [catalog, assignedKeys, getKey, getLabel, getSecondary]
   );
 
   const add = async (): Promise<void> => {
@@ -118,11 +137,20 @@ export function MembershipEditor<T>({
             value={selected}
             onValueChange={setSelected}
             placeholder={
-              options.length === 0 && !isLoading
-                ? `No more ${noun}s to add`
-                : addPlaceholder
+              catalogStatus?.isLoading
+                ? `Loading ${noun}s…`
+                : catalogStatus?.error
+                  ? `Couldn’t load the ${noun}s`
+                  : options.length === 0 && !isLoading
+                    ? `No more ${noun}s to add`
+                    : addPlaceholder
             }
-            disabled={isLoading || options.length === 0 || busyKey !== null}
+            disabled={
+              isLoading ||
+              catalogUnavailable ||
+              options.length === 0 ||
+              busyKey !== null
+            }
           />
           <Button
             variant="secondary"

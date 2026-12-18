@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { groupService, runGroupBatch } from '../group.service';
 import { projectGroupService } from '../project-group.service';
 import { apiClient } from '../api.client';
+import { ApiError } from '@/utils/error-handler';
 import type { BaseResponse } from '@/types/api.types';
 
 vi.mock('../api.client', () => ({
@@ -61,6 +62,27 @@ describe('groupService (user groups)', () => {
     expect(page.groups.map((g) => g.group_hash)).toEqual(['UG-1']);
   });
 
+  it('sends the default-groups filter and the display-order sort', async () => {
+    api.get.mockResolvedValue(
+      body({
+        user_groups: [],
+        pagination: { limit: 25, offset: 0, total: 0, has_more: false },
+      })
+    );
+
+    await groupService.listGroups({
+      search: 'shop admin',
+      sort_by: 'name',
+      default_groups: 'only',
+    });
+
+    expect(api.get).toHaveBeenCalledWith('/admin/user-groups', {
+      search: 'shop admin',
+      sort_by: 'name',
+      default_groups: 'only',
+    });
+  });
+
   it('rejects a list response without user_groups instead of showing an empty list', async () => {
     api.get.mockResolvedValue(
       body({
@@ -96,7 +118,7 @@ describe('groupService (user groups)', () => {
     expect(api.get).toHaveBeenNthCalledWith(2, '/admin/user-groups', {
       limit: 1000,
       offset: 1000,
-      sort_by: 'group_name',
+      sort_by: 'name',
     });
   });
 
@@ -339,10 +361,12 @@ describe('projectGroupService', () => {
 
     const page = await projectGroupService.listProjectGroups({
       search: 'default',
+      default_groups: 'exclude',
     });
 
     expect(api.get).toHaveBeenCalledWith('/admin/project-groups', {
       search: 'default',
+      default_groups: 'exclude',
     });
     expect(page).toEqual({
       projectGroups: expect.any(Array) as unknown,
@@ -389,7 +413,58 @@ describe('projectGroupService', () => {
     ).rejects.toThrow('Internal server error');
   });
 
-  it('aggregates user groups granted a project group and counts groups it could not check', async () => {
+  it('reads the user groups granted a project group in one request', async () => {
+    const listAll = vi.spyOn(groupService, 'listAllGroups');
+    api.get.mockResolvedValue(
+      body({
+        user_groups: [
+          {
+            group_hash: 'UG-1',
+            group_name: 'admin_p1',
+            description: 'Project administrators',
+            member_count: 2,
+            created_at: null,
+            granted_at: '2026-02-01T00:00:00',
+            scope_project: { project_hash: 'P1', project_name: 'Shop' },
+            default_role: 'admin',
+          },
+        ],
+        pagination: { limit: 1000, offset: 0, total: 1200, has_more: true },
+      })
+    );
+
+    const result =
+      await projectGroupService.getUserGroupsForProjectGroup('PG 1');
+
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith(
+      '/admin/project-groups/PG%201/user-groups',
+      { limit: 1000, sort_by: 'name' }
+    );
+    expect(result.total).toBe(1200);
+    expect(result.uncheckedCount).toBe(0);
+    expect(result.userGroups).toEqual([
+      expect.objectContaining({
+        group_hash: 'UG-1',
+        granted_at: '2026-02-01T00:00:00',
+        default_role: 'admin',
+      }),
+    ]);
+    expect(listAll).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to a scan when the project group itself is unknown', async () => {
+    const listAll = vi.spyOn(groupService, 'listAllGroups');
+    api.get.mockRejectedValue(new ApiError('Group not found', 404, 'NF_4003'));
+
+    await expect(
+      projectGroupService.getUserGroupsForProjectGroup('PG-1')
+    ).rejects.toThrow('Group not found');
+    expect(listAll).not.toHaveBeenCalled();
+  });
+
+  it('falls back to every user group’s grants on an api.auth without the reverse lookup, counting groups it could not check', async () => {
+    api.get.mockRejectedValue(new ApiError('Not Found', 404, 'NF_4004'));
     vi.spyOn(groupService, 'listAllGroups').mockResolvedValue([
       {
         group_hash: 'UG-1',
@@ -437,6 +512,7 @@ describe('projectGroupService', () => {
       await projectGroupService.getUserGroupsForProjectGroup('PG-1');
 
     expect(result.uncheckedCount).toBe(1);
+    expect(result.total).toBe(1);
     expect(result.userGroups).toEqual([
       expect.objectContaining({
         group_hash: 'UG-1',

@@ -18,6 +18,7 @@ export {
   RootOnlyNotice,
 } from './GroupBadges';
 export type { GroupKind } from './GroupBadges';
-export { NameCell, TimeCell } from './GroupCells';
+export { GroupNameText, NameCell, TimeCell } from './GroupCells';
+export { DefaultGroupsFilter } from './DefaultGroupsFilter';
 export { GroupSectionHeader } from './GroupSectionHeader';
 export { groupRoutes } from './group-routes';

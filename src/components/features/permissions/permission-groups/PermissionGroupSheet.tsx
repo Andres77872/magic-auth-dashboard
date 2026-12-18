@@ -14,14 +14,20 @@ import type {
   GlobalPermissionGroup,
   GlobalRole,
 } from '@/types/global-roles.types';
-import { MembershipEditor } from '../shared/MembershipEditor';
+import {
+  MembershipEditor,
+  type CatalogStatus,
+} from '../shared/MembershipEditor';
+
+const READY: CatalogStatus = { isLoading: false, error: null };
 
 interface PermissionGroupSheetProps {
   group: GlobalPermissionGroup | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   permissions: GlobalPermission[];
-  roles: GlobalRole[];
+  /** Load state of `permissions` (the catalog offered by the picker). */
+  permissionsStatus?: CatalogStatus;
   canEdit: boolean;
   onEdit: (group: GlobalPermissionGroup) => void;
   onDelete: (group: GlobalPermissionGroup) => void;
@@ -73,7 +79,7 @@ export function PermissionGroupSheet({
   open,
   onOpenChange,
   permissions,
-  roles,
+  permissionsStatus = READY,
   canEdit,
   onEdit,
   onDelete,
@@ -91,19 +97,15 @@ export function PermissionGroupSheet({
   );
   const assigned = useAsyncData(fetchPermissions, { enabled });
 
-  // No endpoint lists the roles holding a group, so check each role's groups.
-  const fetchRoles = useCallback(async (): Promise<GlobalRole[]> => {
-    if (!groupHash) return [];
-    const matches = await Promise.all(
-      roles.map(async (role) => {
-        const groups = await globalRolesService.getRolePermissionGroups(
-          role.role_hash
-        );
-        return groups.some((g) => g.group_hash === groupHash) ? role : null;
-      })
-    );
-    return matches.filter((role): role is GlobalRole => role !== null);
-  }, [groupHash, roles]);
+  // One request lists the roles holding the group, so "not part of any role"
+  // is only said once that list has loaded.
+  const fetchRoles = useCallback(
+    (): Promise<GlobalRole[]> =>
+      groupHash
+        ? globalRolesService.getPermissionGroupRoles(groupHash)
+        : Promise.resolve([]),
+    [groupHash]
+  );
   const inRoles = useAsyncData(fetchRoles, { enabled });
 
   const fetchUserGroups = useCallback(
@@ -171,6 +173,7 @@ export function PermissionGroupSheet({
         description="Granting this group grants all of these permissions."
         assigned={assigned.data ?? []}
         catalog={permissions}
+        catalogStatus={permissionsStatus}
         getKey={(permission) => permission.permission_hash}
         getLabel={(permission) => permission.permission_display_name}
         getSecondary={(permission) => permission.permission_name}

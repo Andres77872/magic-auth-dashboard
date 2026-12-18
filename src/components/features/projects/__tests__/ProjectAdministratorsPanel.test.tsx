@@ -19,6 +19,7 @@ vi.mock('@/hooks/useProjectDetails', async () => {
   >('@/hooks/useProjectDetails');
   return {
     findAdminGroupCandidates: actual.findAdminGroupCandidates,
+    findProjectAdminGroup: actual.findProjectAdminGroup,
     useProjectUserGroups: mocks.useProjectUserGroups,
     useProjectAdministrators: mocks.useProjectAdministrators,
   };
@@ -137,6 +138,40 @@ describe('ProjectAdministratorsPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('uses the admin group api.auth names for this project, without a choice', () => {
+    // Alphabetically admin_blog comes first; the old guess would pick it.
+    mocks.useProjectUserGroups.mockReturnValue(
+      userGroupsState([
+        {
+          ...group('admin_blog'),
+          default_role: 'admin',
+          scope_project: { project_hash: 'proj-2', project_name: 'Blog' },
+        },
+        {
+          ...group('admin_p1'),
+          default_role: 'admin',
+          scope_project: { project_hash: 'proj-1', project_name: 'Shop' },
+        },
+        {
+          ...group('user_p1'),
+          default_role: 'user',
+          scope_project: { project_hash: 'proj-1', project_name: 'Shop' },
+        },
+      ])
+    );
+    renderPanel(true);
+
+    expect(mocks.useProjectAdministrators).toHaveBeenCalledWith('UG-admin_p1');
+    expect(mocks.useProjectAdministrators).not.toHaveBeenCalledWith(
+      'UG-admin_blog'
+    );
+    expect(screen.queryByLabelText('Admin group')).not.toBeInTheDocument();
+    expect(screen.getByText('Shop · Administrators')).toHaveAttribute(
+      'title',
+      'Stored name: admin_p1'
+    );
+  });
+
   it('says so when no admin group reaches the project', () => {
     mocks.useProjectUserGroups.mockReturnValue(
       userGroupsState([group('user_p1')])
@@ -199,6 +234,33 @@ describe('ProjectAdministratorsPanel', () => {
       'bob is now an administrator of this project.',
       'success'
     );
+  });
+
+  it('says how many admin users matched beyond the first page', async () => {
+    mocks.searchUsers.mockResolvedValue({
+      users: [
+        {
+          user_hash: 'usr-bob',
+          username: 'bob',
+          email: 'b@x.io',
+          user_type: 'admin',
+        },
+      ],
+      total_results: 1,
+      total_matches: 45,
+    });
+    renderPanel(true);
+
+    fireEvent.click(screen.getByRole('button', { name: /add administrator/i }));
+    fireEvent.change(screen.getByLabelText('Search admin users'), {
+      target: { value: 'bo' },
+    });
+
+    expect(
+      await screen.findByText(
+        /Showing the first 1 of 45 matching admin users\./
+      )
+    ).toBeInTheDocument();
   });
 
   it('removes an administrator after confirmation (root)', async () => {

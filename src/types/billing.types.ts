@@ -92,6 +92,11 @@ export interface BillingMetrics {
   groups_with_webhook_secret?: number;
   /** Active billing groups that cannot verify Stripe webhooks yet. */
   webhook_secret_missing_active_groups?: number;
+  /**
+   * Billing groups (not archived) whose catalog drifted from Stripe or failed
+   * its last sync. Absent from APIs older than this field: unknown, not zero.
+   */
+  catalog_sync_issue_groups?: number;
 }
 
 export interface BillingCredentialsStatus {

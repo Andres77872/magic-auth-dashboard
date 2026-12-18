@@ -6,6 +6,11 @@ import { CopyableId } from '@/components/common/CopyableId';
 import { EmptyState } from '@/components/common/EmptyState';
 import { formatDateTime } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+  storedNameHint,
+} from '@/utils/group-display';
 import type {
   ProjectGroupInfo,
   ProjectInfo,
@@ -112,21 +117,32 @@ export function ProjectOverviewTab({
               />
             ) : (
               <ul className="m-0 list-none divide-y divide-border px-5 py-1">
-                {projectGroups.map((group) => (
-                  <li key={group.group_hash} className="py-2.5">
-                    <Link
-                      to={`${ROUTES.PROJECT_GROUPS}/${encodeURIComponent(group.group_hash)}`}
-                      className="block truncate text-[13px] font-medium text-foreground no-underline hover:underline"
-                    >
-                      {group.group_name}
-                    </Link>
-                    {group.description && (
-                      <p className="m-0 truncate text-xs text-muted-foreground">
-                        {group.description}
-                      </p>
-                    )}
-                  </li>
-                ))}
+                {projectGroups.map((group) => {
+                  const label = projectGroupLabel(group);
+                  const storedName = storedNameHint(label, group.group_name);
+                  const description = projectGroupDescription(
+                    group,
+                    group.description
+                  );
+                  return (
+                    <li key={group.group_hash} className="py-2.5">
+                      <Link
+                        to={`${ROUTES.PROJECT_GROUPS}/${encodeURIComponent(group.group_hash)}`}
+                        title={
+                          storedName ? `Stored name: ${storedName}` : undefined
+                        }
+                        className="block truncate text-[13px] font-medium text-foreground no-underline hover:underline"
+                      >
+                        {label}
+                      </Link>
+                      {description && (
+                        <p className="m-0 truncate text-xs text-muted-foreground">
+                          {description}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Panel>

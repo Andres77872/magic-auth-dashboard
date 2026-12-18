@@ -31,7 +31,7 @@ export function AddProjectsToGroupModal({
 }: AddProjectsToGroupModalProps): React.JSX.Element {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search.trim());
-  const { projects, isLoading, isRefreshing, error, refetch } =
+  const { projects, total, isLoading, isRefreshing, error, refetch } =
     useProjectCandidates(debouncedSearch, true);
   const { addProjects } = useProjectGroupMutations();
 
@@ -74,7 +74,7 @@ export function AddProjectsToGroupModal({
       onRetry={() => void refetch()}
       searchValue={search}
       onSearchChange={setSearch}
-      searchPlaceholder="Search projects by name or description"
+      searchPlaceholder="Search projects by name, description or hash"
       emptyMessage="No projects available."
       noun={['project', 'projects']}
       confirmLabel={(count) =>
@@ -83,6 +83,11 @@ export function AddProjectsToGroupModal({
           : `Add ${formatNumber(count)} ${pluralize(count, 'project')}`
       }
       onConfirm={handleConfirm}
+      footnote={
+        total > projects.length
+          ? `Showing the first ${formatNumber(projects.length)} of ${formatNumber(total)} matching projects, by name. Search to find others.`
+          : undefined
+      }
     />
   );
 }

@@ -2,11 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Geist from Google Fonts, linked here rather than @import-ed from the
+         app CSS so the browser fetches it alongside that CSS, not after it. -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <title>Magic Auth Dashboard</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"
+    />
+    <!-- Each page sets its own title ("Users · Magic Auth"); this is the fallback. -->
+    <title>Magic Auth</title>
     <!-- Inline theme script: prevents flash of wrong theme on initial load.
          Meridian is dark-first: default to the dark "ink" theme unless the
          operator has explicitly chosen light, or chosen "system" (follow OS). -->

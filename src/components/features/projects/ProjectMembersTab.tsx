@@ -10,8 +10,14 @@ import { UserTypeBadge } from '@/components/common/UserTypeBadge';
 import { Button } from '@/components/ui/button';
 import { UserAvatar } from '@/components/features/users/UserAvatar';
 import { useProjectMembers } from '@/hooks/useProjectDetails';
+import { useUserType } from '@/hooks/useUserType';
 import { formatDate, formatDateTime, formatNumber } from '@/utils/formatters';
 import { ROUTES } from '@/utils/routes';
+import {
+  ALL_PROJECTS_LABEL,
+  emailOrFallback,
+  reachesAllProjects,
+} from '@/utils/user-display';
 import { cn } from '@/lib/utils';
 import type { ProjectMember } from '@/types/project.types';
 
@@ -47,8 +53,9 @@ function GroupChips({ groups }: { groups: string[] }): React.JSX.Element {
 
 /**
  * Users who can reach the project: members of user groups granted one of its
- * project groups, plus every root user. Server-paginated; membership is managed
- * on the user groups, not here.
+ * project groups, plus every root user. The API lists root accounts to root
+ * only, so admins get neither the Root filter nor the root wording.
+ * Server-paginated; membership is managed on the user groups, not here.
  */
 export function ProjectMembersTab({
   projectHash,
@@ -56,6 +63,7 @@ export function ProjectMembersTab({
   projectHash: string;
 }): React.JSX.Element {
   const navigate = useNavigate();
+  const { isRoot } = useUserType();
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [offset, setOffset] = useState(0);
   const [limit, setLimit] = useState(25);
@@ -84,7 +92,7 @@ export function ProjectMembersTab({
                 {member.username}
               </Link>
               <span className="block truncate text-xs text-muted-foreground">
-                {member.email || 'No email'}
+                {emailOrFallback(member.email)}
               </span>
             </div>
           </div>
@@ -103,8 +111,10 @@ export function ProjectMembersTab({
         header: 'User groups',
         hideOnMobile: true,
         render: (_value, member) =>
-          member.user_type === 'root' ? (
-            <span className="text-xs text-muted-foreground">Every project</span>
+          reachesAllProjects(member) ? (
+            <span className="text-xs text-muted-foreground">
+              {ALL_PROJECTS_LABEL}
+            </span>
           ) : (
             <GroupChips groups={member.groups} />
           ),
@@ -136,9 +146,9 @@ export function ProjectMembersTab({
       title="Members"
       description={
         <>
-          Users in user groups granted one of this project&apos;s project
-          groups, plus every root user. Consumer group lists show all of their
-          groups, not only the ones that grant this project.
+          Users in user groups granted one of this project&apos;s project groups
+          {isRoot && ', plus every root user'}. Consumer group lists show all of
+          their groups, not only the ones that grant this project.
           {total !== undefined &&
             ` · ${formatNumber(total)} ${total === 1 ? 'member' : 'members'}`}
         </>
@@ -159,7 +169,7 @@ export function ProjectMembersTab({
           }}
           tabs={[
             { id: 'all', label: 'All' },
-            { id: 'root', label: 'Root' },
+            ...(isRoot ? [{ id: 'root', label: 'Root' }] : []),
             { id: 'admin', label: 'Admin' },
             { id: 'consumer', label: 'Consumer' },
           ]}

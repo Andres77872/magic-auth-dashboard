@@ -39,6 +39,78 @@ describe('globalRolesService', () => {
     expect(api.get).toHaveBeenCalledWith('/roles', { limit: 100 });
   });
 
+  it('reads every page of a catalogue while the API says more follow', async () => {
+    const page = (
+      start: number,
+      count: number
+    ): Array<{ group_hash: string }> =>
+      Array.from({ length: count }, (_, index) => ({
+        group_hash: `pg-${start + index}`,
+      }));
+    api.get
+      .mockResolvedValueOnce(
+        raw({
+          permission_groups: page(0, 100),
+          pagination: { limit: 100, offset: 0, total: 130, has_more: true },
+        })
+      )
+      .mockResolvedValueOnce(
+        raw({
+          permission_groups: page(100, 30),
+          pagination: { limit: 100, offset: 100, total: 130, has_more: false },
+        })
+      );
+
+    const groups = await globalRolesService.getPermissionGroups({
+      category: 'billing',
+    });
+
+    expect(groups).toHaveLength(130);
+    expect(groups[129]).toEqual({ group_hash: 'pg-129' });
+    expect(api.get).toHaveBeenNthCalledWith(1, '/roles/permission-groups', {
+      category: 'billing',
+      limit: 100,
+    });
+    expect(api.get).toHaveBeenNthCalledWith(2, '/roles/permission-groups', {
+      category: 'billing',
+      limit: 100,
+      offset: 100,
+    });
+  });
+
+  it('keeps reading full pages from an API that sends no has_more', async () => {
+    const full = Array.from({ length: 100 }, (_, index) => ({
+      permission_hash: `p-${index}`,
+    }));
+    api.get
+      .mockResolvedValueOnce(
+        raw({ permissions: full, pagination: { limit: 100, total: 100 } })
+      )
+      .mockResolvedValueOnce(
+        raw({ permissions: [], pagination: { limit: 100, total: 0 } })
+      );
+
+    await expect(globalRolesService.getPermissions()).resolves.toHaveLength(
+      100
+    );
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns just the page asked for when a limit is given', async () => {
+    api.get.mockResolvedValue(
+      raw({
+        roles: [{ role_hash: 'role-3' }],
+        pagination: { limit: 1, offset: 2, total: 9, has_more: true },
+      })
+    );
+
+    await expect(
+      globalRolesService.getRoles({ limit: 1, offset: 2 })
+    ).resolves.toEqual([{ role_hash: 'role-3' }]);
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith('/roles', { limit: 1, offset: 2 });
+  });
+
   it('returns null when a user has no global role', async () => {
     api.get.mockResolvedValue(
       raw({ success: true, user: { user_hash: 'usr-1' }, role: null })

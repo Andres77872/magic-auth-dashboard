@@ -8,12 +8,17 @@
  *
  * Detail pages publish a friendly leaf label (username, project name) through
  * BreadcrumbLabelContext; until then the opaque id is shown truncated.
+ *
+ * The same trail, most specific crumb first, names the browser tab
+ * ("alice · Users · Magic Auth").
  */
 import React from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { ROUTES } from '@/utils/routes';
 import { useBreadcrumbLabel } from '@/contexts';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { documentTitle } from '@/utils/document-title';
 import { truncateHash } from '@/utils/formatters';
 import { cn } from '@/lib/utils';
 
@@ -133,6 +138,9 @@ export function Breadcrumbs(): React.JSX.Element {
     location.pathname,
     searchParams.get('tab'),
     entityLabel
+  );
+  useDocumentTitle(
+    documentTitle(...crumbs.map((crumb) => crumb.label).reverse())
   );
 
   return (

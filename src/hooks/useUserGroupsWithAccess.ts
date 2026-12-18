@@ -9,7 +9,10 @@ import type {
 } from '@/types/group.types';
 
 export interface UseUserGroupsWithAccessReturn {
+  /** In display order; at most `PROJECT_GROUP_USER_GROUPS_MAX`. */
   userGroups: UserGroupWithAccess[];
+  /** Every user group granted the project group, loaded or not. */
+  total: number;
   /** User groups whose grants couldn't be read, so they may be missing from `userGroups`. */
   uncheckedCount: number;
   isLoading: boolean;
@@ -22,8 +25,8 @@ export interface UseUserGroupsWithAccessReturn {
 }
 
 /**
- * User groups that have been granted a project group. api.auth has no reverse
- * lookup, so this reads every user group's grants (see
+ * User groups that have been granted a project group
+ * (`GET /admin/project-groups/{hash}/user-groups`, see
  * `projectGroupService.getUserGroupsForProjectGroup`).
  */
 export function useUserGroupsWithAccess(
@@ -65,6 +68,7 @@ export function useUserGroupsWithAccess(
 
   return {
     userGroups: data?.userGroups ?? [],
+    total: data?.total ?? 0,
     uncheckedCount: data?.uncheckedCount ?? 0,
     isLoading,
     isRefreshing,

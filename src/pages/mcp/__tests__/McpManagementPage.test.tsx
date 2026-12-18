@@ -399,6 +399,58 @@ describe('MCP management', () => {
     );
   });
 
+  it('imports the full Gemini client and its cross-origin callback for just Worlds', async () => {
+    const key = 'user_bound_custom-mcp-' + 'a'.repeat(24);
+    const id =
+      'https://accountlinking.google.com/clientidmetadata/user_bound_provider/' +
+      key;
+    const document = {
+      client_id: id,
+      client_name: 'Google',
+      redirect_uris: ['https://oauth-redirect.googleusercontent.com/r/' + key],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+    };
+    vi.mocked(mcpService.overview).mockResolvedValue({
+      ...snapshot,
+      resources: [
+        ...snapshot.resources,
+        {
+          ...snapshot.resources[0],
+          resource_id: 'worlds',
+          display_name: 'Worlds',
+          profiles: ['assistant.v1'],
+        },
+      ],
+    });
+    vi.mocked(mcpService.createClient).mockResolvedValue({ id });
+    mount('/mcp?tab=clients');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Register client' })
+    );
+    fireEvent.click(screen.getByLabelText('Import published client metadata'));
+    const input = screen.getByLabelText('Client metadata URL');
+    expect(input).toHaveAttribute('maxlength', '255');
+    fireEvent.change(input, { target: { value: id } });
+    fireEvent.change(screen.getByLabelText('Verified JSON document'), {
+      target: { value: JSON.stringify(document) },
+    });
+    fireEvent.click(screen.getByLabelText('Worlds'));
+    fireEvent.change(screen.getByLabelText(/Profile for Worlds/), {
+      target: { value: 'assistant.v1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mcpService.createClient).toHaveBeenCalledWith({
+        document,
+        client_metadata_url: id,
+        resource_ids: ['worlds'],
+        bindings: [{ resource_id: 'worlds', profile: 'assistant.v1' }],
+        enabled: true,
+      })
+    );
+  });
+
   it('limits interruption to the edited link and handles an optimistic revision conflict', async () => {
     const services = ['Invoices', 'Reports'].map((name) => ({
       ...snapshot.resources[0],

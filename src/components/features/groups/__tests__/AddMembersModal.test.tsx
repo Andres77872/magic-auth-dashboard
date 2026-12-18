@@ -82,6 +82,23 @@ describe('AddMembersModal', () => {
     );
   });
 
+  it('says how many users matched when the list was cut', async () => {
+    vi.mocked(userService.getUsers).mockResolvedValue({
+      ...usersResponse([user('usr-1', 'ana')]),
+      pagination: { limit: 50, offset: 0, total: 230, has_more: true },
+    });
+    renderModal();
+
+    expect(
+      await screen.findByText(/Showing the first 50 of 230 matching users/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText(
+        'Search users by username, email or user hash'
+      )
+    ).toBeInTheDocument();
+  });
+
   it('adds one user through the single-member route and closes when it succeeds', async () => {
     const add = vi.spyOn(groupService, 'addMemberToGroup').mockResolvedValue({
       success: true,

@@ -21,7 +21,15 @@ export type ActivityTone = 'default' | 'success' | 'warning' | 'destructive';
 
 const LABELS: Record<string, string> = {
   user_login: 'Signed in',
+  user_login_failed: 'Sign-in failed',
   user_logout: 'Signed out',
+  project_switched: 'Switched project',
+  project_switch_failed: 'Project switch refused',
+  api_key_created: 'API key created',
+  api_key_updated: 'API key updated',
+  api_key_revoked: 'API key revoked',
+  api_key_reactivated: 'API key reactivated',
+  api_key_expired: 'API key expired',
   user_registration: 'Registered',
   user_update: 'User updated',
   user_status_change: 'User status changed',
@@ -100,7 +108,10 @@ export function getActivityLabel(type: string): string {
 export function getActivityCategory(type: string): ActivityCategory {
   if (
     type === 'user_login' ||
+    type === 'user_login_failed' ||
     type === 'user_logout' ||
+    // Moving a signed-in session to another project, not a project change.
+    type.startsWith('project_switch') ||
     type.startsWith('auth_') ||
     type.startsWith('password_') ||
     type === 'user_registration'
@@ -116,7 +127,11 @@ export function getActivityCategory(type: string): ActivityCategory {
   if (type.startsWith('project_')) return 'project';
   if (type.startsWith('group_') || type.startsWith('user_group_'))
     return 'group';
-  if (type.startsWith('permission_') || type.startsWith('role_'))
+  if (
+    type.startsWith('permission_') ||
+    type.startsWith('role_') ||
+    type.startsWith('api_key_')
+  )
     return 'access';
   if (type.startsWith('user_') || type === 'admin_password_reset_requested')
     return 'user';

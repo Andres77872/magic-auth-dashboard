@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import {
   AdminGroupBadge,
   DefaultGroupBadge,
+  DefaultGroupsFilter,
   DeleteGroupDialog,
   GroupFormModal,
   NameCell,
@@ -20,9 +21,11 @@ import { useGroups, useUserGroupMutations } from '@/hooks/useGroups';
 import { useToast } from '@/hooks/useToast';
 import { useUserType } from '@/hooks/useUserType';
 import { isProjectAdminGroupName } from '@/utils/default-groups';
+import { storedNameHint, userGroupLabel } from '@/utils/group-display';
 import { formatCount, formatNumber } from '@/utils/formatters';
 import { cn } from '@/lib/utils';
 import type { GroupFormData, UserGroup } from '@/types/group.types';
+import { groupListEmptyState } from './group-list-empty';
 
 type Dialog =
   | { type: 'create' }
@@ -30,7 +33,11 @@ type Dialog =
   | { type: 'delete'; group: UserGroup }
   | null;
 
-/** `/groups?tab=user-groups`: every user group, searchable and sortable on the server. */
+/**
+ * `/groups?tab=user-groups`: every user group, searched, filtered and sorted
+ * on the server. The search also finds a project's groups by the project's
+ * name, and "Name" sorts them under it.
+ */
 export function UserGroupsListView(): React.JSX.Element {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -59,7 +66,7 @@ export function UserGroupsListView(): React.JSX.Element {
 
   const handleDelete = async (group: UserGroup): Promise<void> => {
     await deleteGroup(group.group_hash);
-    showToast(`Deleted user group ${group.group_name}.`, 'success');
+    showToast(`Deleted user group ${userGroupLabel(group)}.`, 'success');
     setDialog(null);
     if (list.groups.length === 1 && list.offset > 0) {
       list.setOffset(list.offset - list.limit);
@@ -73,21 +80,25 @@ export function UserGroupsListView(): React.JSX.Element {
       key: 'group_name',
       header: 'Name',
       sortable: true,
-      render: (_value, group) => (
-        <NameCell
-          to={groupRoutes.userGroup(group.group_hash)}
-          name={group.group_name}
-          description={group.description}
-          badges={
-            <>
-              <DefaultGroupBadge kind="user" name={group.group_name} />
-              {!isRoot && (
-                <AdminGroupBadge name={group.group_name} canManage={false} />
-              )}
-            </>
-          }
-        />
-      ),
+      render: (_value, group) => {
+        const label = userGroupLabel(group);
+        return (
+          <NameCell
+            to={groupRoutes.userGroup(group.group_hash)}
+            name={label}
+            storedName={storedNameHint(label, group.group_name)}
+            description={group.description}
+            badges={
+              <>
+                <DefaultGroupBadge kind="user" group={group} />
+                {!isRoot && (
+                  <AdminGroupBadge name={group.group_name} canManage={false} />
+                )}
+              </>
+            }
+          />
+        );
+      },
     },
     {
       key: 'member_count',
@@ -114,7 +125,7 @@ export function UserGroupsListView(): React.JSX.Element {
       render: (_value, group) => (
         <span data-no-row-click>
           <ActionsMenu
-            ariaLabel={`Actions for ${group.group_name}`}
+            ariaLabel={`Actions for ${userGroupLabel(group)}`}
             items={[
               {
                 key: 'view',
@@ -158,7 +169,13 @@ export function UserGroupsListView(): React.JSX.Element {
     </Button>
   );
 
-  const searching = list.search !== '';
+  const narrowed = list.search !== '' || list.defaultGroups !== 'include';
+  const empty = groupListEmptyState(
+    'user',
+    list.search,
+    list.defaultGroups,
+    'Create a group to manage project access for many users at once.'
+  );
 
   return (
     <>
@@ -167,6 +184,7 @@ export function UserGroupsListView(): React.JSX.Element {
         subtitle={
           <>
             {list.total !== undefined &&
+              !narrowed &&
               `${formatCount(list.total, 'group')} · `}
             Members sign in to the projects of the{' '}
             <Link
@@ -206,9 +224,18 @@ export function UserGroupsListView(): React.JSX.Element {
             showSearch
             searchValue={list.searchInput}
             onSearchChange={list.setSearchInput}
-            searchPlaceholder="Search user groups by name"
+            searchPlaceholder="Search by name, description or project"
+            toolbarFilters={
+              <DefaultGroupsFilter
+                kind="user"
+                value={list.defaultGroups}
+                onChange={list.setDefaultGroups}
+              />
+            }
             onSort={(key, direction) => {
-              if (key === 'group_name' || key === 'created_at')
+              if (key === 'group_name')
+                list.setSort({ field: 'name', order: direction });
+              else if (key === 'created_at')
                 list.setSort({ field: key, order: direction });
             }}
             toolbarActions={
@@ -229,17 +256,11 @@ export function UserGroupsListView(): React.JSX.Element {
             isLoading={list.isLoading}
             skeletonRows={6}
             emptyIcon={<UsersRound className="h-8 w-8" />}
-            emptyMessage={
-              searching
-                ? `No user groups match “${list.search}”`
-                : 'No user groups yet'
+            emptyMessage={empty.message}
+            emptyDescription={empty.description}
+            emptyAction={
+              empty.canCreateHere ? createButton('secondary') : undefined
             }
-            emptyDescription={
-              searching
-                ? 'Try another name.'
-                : 'Create a group to manage project access for many users at once.'
-            }
-            emptyAction={searching ? undefined : createButton('secondary')}
             caption="User groups"
           />
           <TablePager
@@ -272,6 +293,7 @@ export function UserGroupsListView(): React.JSX.Element {
         <DeleteGroupDialog
           kind="user"
           groupName={dialog.group.group_name}
+          label={userGroupLabel(dialog.group)}
           count={dialog.group.member_count}
           onClose={() => setDialog(null)}
           onDelete={() => handleDelete(dialog.group)}

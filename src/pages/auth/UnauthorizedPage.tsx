@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, LogOut, ShieldX } from 'lucide-react';
 import { useAuth } from '@/hooks';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { Button } from '@/components/ui/button';
 import { UserTypeBadge } from '@/components/common/UserTypeBadge';
+import { documentTitle } from '@/utils/document-title';
 import { ROUTES } from '@/utils/routes';
 
 /**
@@ -15,6 +17,7 @@ export function UnauthorizedPage(): React.JSX.Element {
   const { isAuthenticated, user, logout } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const isConsumer = user?.user_type === 'consumer';
+  useDocumentTitle(documentTitle('No access'));
 
   const signOut = async (): Promise<void> => {
     setSigningOut(true);

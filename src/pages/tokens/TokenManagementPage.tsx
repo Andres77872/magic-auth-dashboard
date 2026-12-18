@@ -4,11 +4,10 @@
  *
  * Listing rules come from `GET /api-keys`: root must pick an owner or a
  * project; admins without filters get the keys of every project they
- * administer (only the first page of that listing is reliable, so it is
- * fetched once and paged locally).
+ * administer, paged by the server like every other listing.
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -47,8 +46,6 @@ import type {
 } from '@/types/api-key.types';
 
 const PAGE_SIZES = [25, 50, 100];
-/** Backend maximum; used for the admin overview, which is paged locally. */
-const OVERVIEW_LIMIT = 200;
 
 export function TokenManagementPage(): React.JSX.Element {
   const { isRoot } = useUserType();
@@ -78,14 +75,11 @@ export function TokenManagementPage(): React.JSX.Element {
     userHash: ownerHash || undefined,
     projectHash: projectHash || undefined,
     activeOnly: activeOnly || undefined,
-    limit: overviewMode ? OVERVIEW_LIMIT : limit,
-    offset: overviewMode ? 0 : offset,
+    limit,
+    offset,
     enabled: !rootNeedsFilter,
   });
   const loadedKeys = rootNeedsFilter ? [] : list.keys;
-  const rows = overviewMode
-    ? loadedKeys.slice(offset, offset + limit)
-    : loadedKeys;
 
   const { revokeKey, pending } = useApiKeyMutations();
   const [createOpen, setCreateOpen] = useState(false);
@@ -112,6 +106,20 @@ export function TokenManagementPage(): React.JSX.Element {
     },
     [setSearchParams]
   );
+
+  // A page past the end (revocations emptied it, or an old link): go to the last page.
+  const pastTheEnd =
+    !rootNeedsFilter &&
+    !list.isLoading &&
+    !list.error &&
+    loadedKeys.length === 0 &&
+    offset > 0 &&
+    list.total > 0;
+  useEffect(() => {
+    if (!pastTheEnd) return;
+    const lastPage = Math.ceil(list.total / limit);
+    updateParams({ page: lastPage > 1 ? String(lastPage) : null }, false);
+  }, [pastTheEnd, list.total, limit, updateParams]);
 
   const ownerOption: ComboboxOption | null = ownerHash
     ? {
@@ -168,8 +176,6 @@ export function TokenManagementPage(): React.JSX.Element {
         ? `${formatNumber(list.total)} ${list.total === 1 ? 'key' : 'keys'} across the projects you administer`
         : `${formatNumber(list.total)} ${list.total === 1 ? 'key' : 'keys'}${activeOnly ? ' still active' : ''}`;
 
-  const overviewTruncated = overviewMode && list.total > loadedKeys.length;
-
   return (
     <PageContainer>
       <PageHeader
@@ -215,8 +221,13 @@ export function TokenManagementPage(): React.JSX.Element {
             list.isRefreshing && 'opacity-70'
           )}
         >
+          {list.error && !rootNeedsFilter && (
+            <p className="mb-3 text-xs text-destructive" role="alert">
+              The API keys could not be refreshed: {list.error}
+            </p>
+          )}
           <DataView<ApiKey>
-            data={rows}
+            data={loadedKeys}
             columns={columns}
             keyExtractor={(key) => key.public_id}
             toolbarFilters={
@@ -242,6 +253,7 @@ export function TokenManagementPage(): React.JSX.Element {
                     options={projects.options}
                     isLoading={projects.isLoading}
                     error={projects.error}
+                    footnote={projects.footnote}
                     onChange={(option) =>
                       updateParams({ project: option?.value ?? null })
                     }
@@ -320,8 +332,8 @@ export function TokenManagementPage(): React.JSX.Element {
             <TablePager
               offset={offset}
               limit={limit}
-              pageCount={rows.length}
-              total={overviewMode ? loadedKeys.length : list.total}
+              pageCount={loadedKeys.length}
+              total={list.total}
               onOffsetChange={(nextOffset) =>
                 updateParams(
                   { page: String(Math.floor(nextOffset / limit) + 1) },
@@ -334,13 +346,6 @@ export function TokenManagementPage(): React.JSX.Element {
               }
               itemLabel="keys"
             />
-          )}
-          {overviewTruncated && (
-            <p className="m-0 mt-2 text-xs text-muted-foreground">
-              Showing the first {formatNumber(loadedKeys.length)} of{' '}
-              {formatNumber(list.total)} keys. Filter by project or owner to see
-              the rest.
-            </p>
           )}
         </div>
       )}

@@ -1,6 +1,10 @@
 import React, { useMemo } from 'react';
 import { useProjectGroups } from '@/hooks/useProjectGroups';
 import { formatCount, formatNumber, pluralize } from '@/utils/formatters';
+import {
+  projectGroupDescription,
+  projectGroupLabel,
+} from '@/utils/group-display';
 import type { GroupBatchResult } from '@/types/group.types';
 import {
   GroupPickerDialog,
@@ -31,8 +35,8 @@ export function GrantProjectGroupsModal({
 
   const items: PickerItem[] = list.projectGroups.map((pg) => ({
     id: pg.group_hash,
-    label: pg.group_name,
-    description: pg.description,
+    label: projectGroupLabel(pg),
+    description: projectGroupDescription(pg, pg.description),
     meta: (
       <span className="text-xs text-muted-foreground">
         {formatCount(pg.project_count, 'project')}
@@ -40,8 +44,10 @@ export function GrantProjectGroupsModal({
     ),
     disabledReason: granted.has(pg.group_hash) ? 'Already granted' : undefined,
   }));
-  const nameOf = (hash: string): string =>
-    list.projectGroups.find((pg) => pg.group_hash === hash)?.group_name ?? hash;
+  const nameOf = (hash: string): string => {
+    const pg = list.projectGroups.find((group) => group.group_hash === hash);
+    return pg ? projectGroupLabel(pg) : hash;
+  };
 
   const handleConfirm = async (hashes: string[]): Promise<PickerFailure[]> => {
     const result = await onGrant(hashes);
@@ -68,7 +74,7 @@ export function GrantProjectGroupsModal({
       onRetry={() => void list.refetch()}
       searchValue={list.searchInput}
       onSearchChange={list.setSearchInput}
-      searchPlaceholder="Search project groups by name"
+      searchPlaceholder="Search by name, description or project"
       emptyMessage="No project groups exist yet."
       noun={['project group', 'project groups']}
       confirmLabel={(count) =>

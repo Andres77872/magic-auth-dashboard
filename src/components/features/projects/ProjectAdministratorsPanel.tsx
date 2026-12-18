@@ -8,13 +8,16 @@ import { UserTypeBadge } from '@/components/common/UserTypeBadge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserAvatar } from '@/components/features/users/UserAvatar';
+import { GroupNameText } from '@/components/features/groups/GroupCells';
 import {
   findAdminGroupCandidates,
+  findProjectAdminGroup,
   useProjectAdministrators,
   useProjectUserGroups,
 } from '@/hooks/useProjectDetails';
 import { useToast } from '@/hooks/useToast';
 import { formatDate } from '@/utils/formatters';
+import { userGroupLabel } from '@/utils/group-display';
 import { ROUTES } from '@/utils/routes';
 import type { GroupMember, UserGroup } from '@/types/group.types';
 import { AddAdministratorDialog } from './AddAdministratorDialog';
@@ -194,6 +197,7 @@ function AdministratorList({
         open={adding}
         onOpenChange={setAdding}
         groupName={group.group_name}
+        groupLabel={userGroupLabel(group)}
         existingUserHashes={members.map((member) => member.user_hash)}
         isAdding={pending !== null && adding}
         onAdd={async (user) => {
@@ -225,9 +229,12 @@ function AdministratorList({
           removing ? (
             <>
               {removing.username} will be removed from{' '}
-              <span className="font-mono">{group.group_name}</span> and lose
-              admin scope over this project (and project access through that
-              group).
+              <GroupNameText
+                label={userGroupLabel(group)}
+                storedName={group.group_name}
+              />{' '}
+              and lose admin scope over this project (and project access through
+              that group).
             </>
           ) : (
             ''
@@ -252,7 +259,12 @@ export function ProjectAdministratorsPanel({
   const selectId = useId();
   const { userGroups, isLoading, error, refetch, isRefreshing } =
     useProjectUserGroups(projectHash);
-  const candidates = findAdminGroupCandidates(userGroups);
+  // api.auth names the group created with this project; without that, the
+  // operator picks among the admin_… groups that reach it.
+  const ownGroup = findProjectAdminGroup(userGroups, projectHash);
+  const candidates = ownGroup
+    ? [ownGroup]
+    : findAdminGroupCandidates(userGroups);
   const [chosenHash, setChosenHash] = useState<string | null>(null);
   const group =
     candidates.find((candidate) => candidate.group_hash === chosenHash) ??
@@ -265,7 +277,11 @@ export function ProjectAdministratorsPanel({
       description={
         group ? (
           <>
-            Admin users in <span className="font-mono">{group.group_name}</span>
+            Admin users in{' '}
+            <GroupNameText
+              label={userGroupLabel(group)}
+              storedName={group.group_name}
+            />
             . Root users administer every project.
           </>
         ) : (
@@ -321,7 +337,7 @@ export function ProjectAdministratorsPanel({
                     key={candidate.group_hash}
                     value={candidate.group_hash}
                   >
-                    {candidate.group_name}
+                    {userGroupLabel(candidate)}
                   </option>
                 ))}
               </select>

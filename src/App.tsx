@@ -1,5 +1,11 @@
 import React, { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router-dom';
 import { AuthProvider, ThemeProvider, ToastProvider } from '@/contexts';
 import { useAuth } from '@/hooks';
 import { ErrorBoundary, ToastContainer } from '@/components/common';
@@ -115,6 +121,22 @@ function PublicLazyPage({
 }
 
 /**
+ * Mounts a details page afresh for each value of a route parameter, so moving
+ * from one group to another never carries over the previous group's state
+ * (loaded data, open dialogs, edits in progress).
+ */
+function KeyedByParam({
+  param,
+  page: Page,
+}: {
+  param: string;
+  page: React.ComponentType;
+}): React.JSX.Element {
+  const params = useParams();
+  return <Page key={params[param] ?? ''} />;
+}
+
+/**
  * The console shell. Signed-out visitors to `/` see the public overview page
  * instead of being sent to sign in; every other console URL (and `/` once
  * signed in) goes through AdminRoute.
@@ -160,12 +182,17 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="users" element={<UserListPage />} />
         <Route path="users/:userHash" element={<UserProfilePage />} />
         <Route path="groups" element={<GroupListPage />} />
-        <Route path="groups/:groupHash" element={<GroupDetailsPage />} />
+        <Route
+          path="groups/:groupHash"
+          element={<KeyedByParam param="groupHash" page={GroupDetailsPage} />}
+        />
         <Route path="groups/project-groups" element={<NotFoundPage />} />
         <Route path="groups/project-groups/create" element={<NotFoundPage />} />
         <Route
           path="groups/project-groups/:groupHash"
-          element={<ProjectGroupDetailsPage />}
+          element={
+            <KeyedByParam param="groupHash" page={ProjectGroupDetailsPage} />
+          }
         />
         <Route path="projects" element={<ProjectListPage />} />
         <Route path="projects/:projectHash" element={<ProjectDetailsPage />} />
@@ -177,7 +204,9 @@ export function AppRoutes(): React.JSX.Element {
         <Route path="billing" element={<BillingGroupsPage />} />
         <Route
           path="billing/:groupHash"
-          element={<BillingGroupDetailsPage />}
+          element={
+            <KeyedByParam param="groupHash" page={BillingGroupDetailsPage} />
+          }
         />
         <Route path="oauth" element={<OAuthConnectionsPage />} />
         <Route

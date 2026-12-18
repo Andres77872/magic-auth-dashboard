@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   findAdminGroupCandidates,
+  findProjectAdminGroup,
   useProjectAdministrators,
   useProjectCatalog,
   useProjectDetails,
@@ -159,6 +160,44 @@ describe('findAdminGroupCandidates', () => {
     expect(
       findAdminGroupCandidates(groups).map((group) => group.group_name)
     ).toEqual(['admin_abc', 'Admin_Other']);
+  });
+});
+
+describe('findProjectAdminGroup', () => {
+  const shop = { project_hash: 'PH-SHOP', project_name: 'Shop' };
+  const blog = { project_hash: 'PH-BLOG', project_name: 'Blog' };
+
+  it('returns the admin group api.auth created with this project', () => {
+    const groups = [
+      {
+        ...userGroup('admin_blog'),
+        default_role: 'admin' as const,
+        scope_project: blog,
+      },
+      {
+        ...userGroup('user_shop'),
+        default_role: 'user' as const,
+        scope_project: shop,
+      },
+      {
+        ...userGroup('admin_shop'),
+        default_role: 'admin' as const,
+        scope_project: shop,
+      },
+    ];
+
+    expect(findProjectAdminGroup(groups, 'PH-SHOP')?.group_name).toBe(
+      'admin_shop'
+    );
+  });
+
+  it('returns null when the response does not name the group', () => {
+    const groups = [
+      userGroup('admin_shop'),
+      { ...userGroup('admin_x'), default_role: null, scope_project: null },
+    ];
+
+    expect(findProjectAdminGroup(groups, 'PH-SHOP')).toBeNull();
   });
 });
 
